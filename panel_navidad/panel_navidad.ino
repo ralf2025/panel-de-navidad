@@ -7,6 +7,10 @@
 
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
 #include <ESP32-VirtualMatrixPanel-I2S-DMA.h>
+#include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <Preferences.h>
 
 // ---------- AJUSTES DEL PANEL ----------
 #define PANEL_RES_X 64      // ancho de cada módulo
@@ -21,6 +25,10 @@
 
 const char *MENSAJE = "FELIZ NAVIDAD, ASPE!  ";
 const char *NOMBRE  = "ASPE";
+
+// WiFi propia del panel para el juego (el móvil se conecta a ella)
+const char *WIFI_NOMBRE = "Panel de Navidad";
+const char *WIFI_CLAVE  = "aspe2026";        // mínimo 8 caracteres
 // ---------------------------------------
 
 #define PANEL_CHAIN (NUM_ROWS * NUM_COLS)
@@ -405,6 +413,465 @@ void escenaMunieco(uint32_t t) {
     lienzo->drawPixel(random(64, W), random(10, 56), rgb(255, 255, 200));
 }
 
+
+// ================== ESCENA 4: CHIMENEA ==================
+const int FX0 = 72, FY0 = 36, FW = 48, FH = 25;     // hueco del fuego
+uint8_t calor[FH + 2][FW];
+
+struct CopoVentana { float x, y, v; };
+CopoVentana copoVentana[14];
+const int VX0 = 10, VY0 = 12, VW = 34, VH = 30;     // ventana
+
+uint16_t colorFuego(uint8_t v) {
+  if (v < 40)  return rgb(v * 3, 0, 0);
+  if (v < 120) return rgb(120 + (v - 40) * 3 / 2, (v - 40) * 6 / 5, 0);
+  if (v < 200) return rgb(255, 96 + (v - 120) * 3 / 2, 0);
+  return rgb(255, 230, (v - 200) * 4);
+}
+
+void moverFuego() {
+  for (int x = 0; x < FW; x++) {
+    calor[FH][x]     = random(150, 256);
+    calor[FH + 1][x] = random(120, 256);
+  }
+  for (int y = 0; y < FH; y++)
+    for (int x = 0; x < FW; x++) {
+      int xl = max(0, x - 1), xr = min(FW - 1, x + 1);
+      int suma = calor[y + 1][xl] + calor[y + 1][x] + calor[y + 1][xr] + calor[y + 2][x];
+      int v = suma / 4 - random(0, 16);
+      if (x < 4 || x > FW - 5) v -= 12;               // llamas más bajas en los lados
+      calor[y][x] = constrain(v, 0, 255);
+    }
+}
+
+void dibujarCalcetin(int x, char letra, bool rojo) {
+  uint16_t c = rojo ? rgb(200, 0, 0) : rgb(0, 140, 40);
+  lienzo->fillRect(x, 16, 9, 3, rgb(240, 240, 240));      // puño blanco
+  lienzo->fillRect(x + 1, 19, 7, 8, c);                   // pierna
+  lienzo->fillRect(x + 1, 26, 10, 4, c);                  // pie
+  lienzo->drawPixel(x + 10, 26, 0);
+  lienzo->setTextSize(1);
+  lienzo->setTextColor(rgb(255, 255, 255));
+  lienzo->setCursor(x + 2, 19);
+  lienzo->print(letra);
+}
+
+void escenaChimenea(uint32_t t) {
+  // Pared con papel pintado
+  lienzo->fillScreen(rgb(40, 18, 10));
+  for (int x = 4; x < W; x += 8) lienzo->drawFastVLine(x, 0, H, rgb(55, 26, 14));
+
+  // Ventana con nieve
+  lienzo->fillRect(VX0, VY0, VW, VH, rgb(0, 0, 40));
+  for (int i = 0; i < 14; i++) {
+    CopoVentana &c = copoVentana[i];
+    c.y += c.v;
+    if (c.y >= VY0 + VH - 3) { c.y = VY0; c.x = VX0 + random(VW); c.v = random(15, 50) / 100.0; }
+    lienzo->drawPixel((int)c.x, (int)c.y, rgb(230, 230, 240));
+  }
+  lienzo->fillRect(VX0, VY0 + VH - 3, VW, 3, rgb(200, 200, 215));
+  lienzo->drawRect(VX0 - 1, VY0 - 1, VW + 2, VH + 2, rgb(110, 60, 25));
+  lienzo->drawFastVLine(VX0 + VW / 2, VY0, VH, rgb(110, 60, 25));
+  lienzo->drawFastHLine(VX0, VY0 + VH / 2, VW, rgb(110, 60, 25));
+
+  // Chimenea de ladrillo
+  lienzo->fillRect(60, 16, 72, H - 19, rgb(120, 40, 25));
+  for (int y = 16; y < H - 3; y += 4) {
+    lienzo->drawFastHLine(60, y, 72, rgb(70, 25, 15));
+    int desfase = ((y / 4) % 2) * 4;
+    for (int x = 60 + desfase; x < 132; x += 8) lienzo->drawFastVLine(x, y, 4, rgb(70, 25, 15));
+  }
+  lienzo->fillRect(56, 12, 80, 4, rgb(100, 55, 20));      // repisa
+  lienzo->drawFastHLine(56, 12, 80, rgb(150, 90, 40));
+
+  // Hueco y fuego
+  lienzo->fillRect(FX0 - 3, FY0 - 3, FW + 6, H - FY0, rgb(60, 20, 10));
+  lienzo->fillRect(FX0, FY0, FW, H - 3 - FY0, 0);
+  moverFuego();
+  for (int y = 0; y < FH; y++)
+    for (int x = 0; x < FW; x++) {
+      uint8_t v = calor[y][x];
+      if (v > 15 && FY0 + y < H - 3) lienzo->drawPixel(FX0 + x, FY0 + y, colorFuego(v));
+    }
+  lienzo->fillRect(FX0 + 6, H - 7, 36, 3, rgb(90, 50, 20));    // troncos
+  lienzo->drawLine(FX0 + 10, H - 4, FX0 + 38, H - 9, rgb(110, 60, 25));
+
+  // Calcetines con el nombre
+  for (int i = 0; NOMBRE[i] && i < 4; i++)
+    dibujarCalcetin(64 + i * 17, NOMBRE[i], i % 2 == 0);
+
+  // Velas en la repisa
+  int velas[] = { 60, 130 };
+  for (int k = 0; k < 2; k++) {
+    lienzo->fillRect(velas[k], 7, 2, 5, rgb(240, 240, 230));
+    lienzo->drawPixel(velas[k], 5 + random(0, 2), rgb(255, 200, 0));
+    lienzo->drawPixel(velas[k] + random(0, 2), 6, rgb(255, 120, 0));
+  }
+
+  // Abeto con luces a la derecha
+  dibujarPino(166, 44);
+  for (int i = 0; i < 9; i++) {
+    int ly = H - 8 - i * 4, lx = 166 + ((i % 2) ? -1 : 1) * (2 + (H - 3 - ly) / 6 * 0 + i % 3 * 3);
+    if (((i + frame / 8) % 3) != 0) lienzo->drawPixel(lx, ly, PALETA[i % 5]);
+  }
+  lienzo->fillRect(0, H - 3, W, 3, rgb(70, 40, 20));      // suelo de madera
+}
+
+// ================== ESCENA 5: REYES MAGOS ==================
+const char *CAMELLO_A[] = {
+".......YyY...............",
+"......YSSSY..............",
+".......SkS...............",
+".......BBB...............",
+"......MMMMM...........cc.",
+".....MMMMMMM.........cCCk",
+".....MMMMMMM.........CCCC",
+"....RRMMMMMRR........CC..",
+"...CRRRRRRRRRC.......CC..",
+"..CCCCCCCCCCCCC.....CC...",
+".CCCCCCCCCCCCCCC...CC....",
+".CCCCCCCCCCCCCCCCCCCC....",
+"cCCCCCCCCCCCCCCCCCC......",
+"..CCCCCCCCCCCCCCCC.......",
+"...C..C.......C..C.......",
+"...C..C.......C..C.......",
+"...C..C.......C..C.......",
+"..cc.cc......cc.cc.......",
+};
+const char *CAMELLO_B[] = {
+".......YyY...............",
+"......YSSSY..............",
+".......SkS...............",
+".......BBB...............",
+"......MMMMM...........cc.",
+".....MMMMMMM.........cCCk",
+".....MMMMMMM.........CCCC",
+"....RRMMMMMRR........CC..",
+"...CRRRRRRRRRC.......CC..",
+"..CCCCCCCCCCCCC.....CC...",
+".CCCCCCCCCCCCCCC...CC....",
+".CCCCCCCCCCCCCCCCCCCC....",
+"cCCCCCCCCCCCCCCCCCC......",
+"..CCCCCCCCCCCCCCCC.......",
+"..C....C.....C....C......",
+"..C....C.....C....C......",
+".C......C...C......C.....",
+"cc......cc.cc......cc....",
+};
+
+struct Rey { uint16_t manto, piel, barba; };
+Rey REYES[3];
+
+void dibujarCamello(const char *const *filas, int x, int y, const Rey &r) {
+  for (int j = 0; j < 18; j++)
+    for (int i = 0; filas[j][i]; i++) {
+      char ch = filas[j][i];
+      uint16_t c;
+      switch (ch) {
+        case '.': continue;
+        case 'Y': c = rgb(255, 200, 0); break;
+        case 'y': c = rgb(255, 0, 0); break;
+        case 'k': c = 0; break;
+        case 'R': c = rgb(180, 0, 0); break;
+        case 'C': c = rgb(190, 140, 70); break;
+        case 'c': c = rgb(130, 90, 40); break;
+        case 'M': c = r.manto; break;
+        case 'S': c = r.piel; break;
+        case 'B': c = r.barba; break;
+        default:  c = 0;
+      }
+      lienzo->drawPixel(x + i, y + j, c);
+    }
+}
+
+void escenaReyes(uint32_t t) {
+  lienzo->fillScreen(CIELO);
+  for (int i = 0; i < N_ESTRELLAS; i++) {
+    float b = 0.55 + 0.45 * sin(frame * 0.08 + estrellas[i].fase);
+    uint8_t v = 50 + 150 * b;
+    lienzo->drawPixel(estrellas[i].x, estrellas[i].y, rgb(v, v, v));
+  }
+
+  // Estrella de Belén con su estela
+  int ex = W - 22, ey = 9;
+  for (int i = 1; i < 26; i++) {
+    uint8_t v = 230 - i * 8;
+    lienzo->drawPixel(ex - i, ey + i / 3, rgb(v, v * 9 / 10, v / 2));
+    if (random(3) == 0) lienzo->drawPixel(ex - i, ey + i / 3 + random(-1, 2), rgb(v / 2, v / 2, v / 3));
+  }
+  int rayo = 3 + (frame / 6) % 2;
+  uint16_t oro = rgb(255, 240, 160);
+  lienzo->drawFastHLine(ex - rayo, ey, 2 * rayo + 1, oro);
+  lienzo->drawFastVLine(ex, ey - rayo, 2 * rayo + 1, oro);
+  lienzo->drawLine(ex - 2, ey - 2, ex + 2, ey + 2, oro);
+  lienzo->drawLine(ex - 2, ey + 2, ex + 2, ey - 2, oro);
+  lienzo->fillCircle(ex, ey, 1, rgb(255, 255, 255));
+
+  // Dunas
+  for (int x = 0; x < W; x++) {
+    int y1 = H - 10 + (int)(3 * sin(x * 0.045 + 1.0));
+    int y2 = H - 5 + (int)(2 * sin(x * 0.08));
+    lienzo->drawFastVLine(x, y1, H - y1, rgb(110, 75, 35));
+    lienzo->drawFastVLine(x, y2, H - y2, rgb(150, 105, 50));
+  }
+
+  // Palmera
+  int px = 22, pb = H - 8;
+  for (int i = 0; i < 22; i++) lienzo->drawPixel(px + i / 7, pb - i, rgb(110, 70, 30));
+  int cx = px + 3, cy = pb - 22;
+  uint16_t hoja = rgb(0, 120, 30);
+  lienzo->drawLine(cx, cy, cx - 9, cy + 4, hoja);  lienzo->drawLine(cx, cy, cx + 9, cy + 4, hoja);
+  lienzo->drawLine(cx, cy, cx - 7, cy - 3, hoja);  lienzo->drawLine(cx, cy, cx + 7, cy - 3, hoja);
+  lienzo->drawLine(cx, cy, cx - 4, cy + 7, hoja);  lienzo->drawLine(cx, cy, cx + 4, cy + 7, hoja);
+
+  // Los tres Reyes en caravana hacia la estrella
+  int base = -110 + (int)(t * 0.019f);
+  bool paso = (frame / 7) % 2;
+  for (int k = 0; k < 3; k++) {
+    int x = base + (2 - k) * 34;
+    int y = H - 24 + ((paso + k) % 2);
+    dibujarCamello(((paso + k) % 2) ? CAMELLO_A : CAMELLO_B, x, y, REYES[k]);
+  }
+
+  lienzo->setTextSize(1);
+  lienzo->setTextColor(rgb(255, 210, 80));
+  lienzo->setCursor(4, 3);
+  lienzo->print("YA VIENEN LOS REYES!");
+}
+
+// ================== JUEGO: ATRAPA LOS REGALOS ==================
+WebServer servidor(80);
+DNSServer dns;
+Preferences prefs;
+
+enum ModoJuego { ESPERANDO, JUGANDO, FIN };
+ModoJuego modo = ESPERANDO;
+int direccion = 0;            // -1 izquierda, 0 quieto, 1 derecha
+uint32_t ultimaOrden = 0, ultimaActividad = 0, finJuego = 0, inicioJuego = 0;
+float trineoX;
+int puntos = 0, vidas = 3, record = 0;
+bool nuevoRecord = false;
+
+struct Cosa { float x, y, v; uint8_t tipo; bool activa; };   // tipo: 0-3 regalo, 4 carbón, 5 estrella
+const int MAX_COSAS = 10;
+Cosa cosas[MAX_COSAS];
+uint32_t proximaCosa = 0;
+
+struct Chispa { float x, y, vx, vy; uint8_t vida; uint16_t color; };
+const int MAX_CHISPAS = 30;
+Chispa chispas[MAX_CHISPAS];
+
+const uint16_t COLOR_REGALO[] = { rgb(220, 0, 0), rgb(0, 110, 255), rgb(0, 170, 50), rgb(200, 0, 200) };
+
+void lanzarChispas(int x, int y, uint16_t color) {
+  int n = 0;
+  for (int i = 0; i < MAX_CHISPAS && n < 10; i++)
+    if (chispas[i].vida == 0) {
+      chispas[i] = { (float)x, (float)y, random(-15, 16) / 10.0f, random(-25, -5) / 10.0f,
+                     (uint8_t)random(10, 20), color };
+      n++;
+    }
+}
+
+void empezarJuego() {
+  modo = JUGANDO;
+  puntos = 0; vidas = 3; nuevoRecord = false;
+  trineoX = W / 2 - 12;
+  for (int i = 0; i < MAX_COSAS; i++) cosas[i].activa = false;
+  inicioJuego = millis();
+  proximaCosa = millis() + 800;
+  ultimaActividad = millis();
+}
+
+void terminarJuego() {
+  modo = FIN;
+  finJuego = millis();
+  if (puntos > record) { record = puntos; nuevoRecord = true; prefs.putInt("record", record); }
+}
+
+void soltarCosa() {
+  for (int i = 0; i < MAX_COSAS; i++) {
+    if (cosas[i].activa) continue;
+    float nivel = min(2.5f, (millis() - inicioJuego) / 30000.0f);   // se acelera con el tiempo
+    int r = random(100);
+    uint8_t tipo = r < 15 + nivel * 6 ? 4 : (r > 95 ? 5 : random(4));
+    cosas[i] = { (float)random(4, W - 10), -6.0f, 0.35f + nivel * 0.25f + random(0, 20) / 100.0f, tipo, true };
+    break;
+  }
+}
+
+void dibujarCosa(const Cosa &c) {
+  int x = (int)c.x, y = (int)c.y;
+  if (c.tipo == 4) {                                      // carbón
+    lienzo->fillRect(x + 1, y, 4, 6, rgb(45, 45, 50));
+    lienzo->fillRect(x, y + 1, 6, 4, rgb(45, 45, 50));
+    lienzo->drawPixel(x + 2, y + 2, rgb(120, 20, 0));
+    lienzo->drawPixel(x + 4, y + 3, rgb(90, 15, 0));
+  } else if (c.tipo == 5) {                               // estrella dorada
+    uint16_t o = (frame / 3) % 2 ? rgb(255, 220, 0) : rgb(255, 255, 160);
+    lienzo->drawFastHLine(x, y + 2, 6, o);
+    lienzo->drawFastVLine(x + 2, y, 6, o);
+    lienzo->drawFastVLine(x + 3, y, 6, o);
+    lienzo->fillRect(x + 1, y + 1, 4, 4, o);
+  } else {                                                // regalo
+    lienzo->fillRect(x, y, 6, 6, COLOR_REGALO[c.tipo]);
+    lienzo->drawFastVLine(x + 2, y, 6, rgb(255, 210, 0));
+    lienzo->drawFastHLine(x, y + 2, 6, rgb(255, 210, 0));
+    lienzo->drawPixel(x + 1, y - 1, rgb(255, 210, 0));
+    lienzo->drawPixel(x + 4, y - 1, rgb(255, 210, 0));
+  }
+}
+
+void dibujarCorazon(int x, int y, bool lleno) {
+  uint16_t c = lleno ? rgb(255, 0, 40) : rgb(60, 0, 10);
+  lienzo->fillRect(x, y + 1, 7, 2, c);
+  lienzo->fillRect(x + 1, y, 2, 1, c);
+  lienzo->fillRect(x + 4, y, 2, 1, c);
+  lienzo->fillRect(x + 1, y + 3, 5, 1, c);
+  lienzo->fillRect(x + 2, y + 4, 3, 1, c);
+  lienzo->drawPixel(x + 3, y + 5, c);
+}
+
+void textoCentrado(const char *txt, int y, int tam, uint16_t color) {
+  lienzo->setTextSize(tam);
+  lienzo->setTextColor(color);
+  lienzo->setCursor((W - (int)strlen(txt) * 6 * tam) / 2, y);
+  lienzo->print(txt);
+}
+
+void pantallaJuego() {
+  lienzo->fillScreen(CIELO);
+  for (int i = 0; i < N_ESTRELLAS; i++) lienzo->drawPixel(estrellas[i].x, estrellas[i].y, rgb(90, 90, 100));
+
+  if (modo == JUGANDO) {
+    // Mover el trineo
+    if (millis() - ultimaOrden > 700) direccion = 0;     // seguridad si se pierde la orden
+    trineoX = constrain(trineoX + direccion * 2.2f, -2.0f, (float)(W - 23));
+    int ty = H - 3 - 14;
+
+    // Soltar y mover cosas
+    if (millis() > proximaCosa) {
+      soltarCosa();
+      float nivel = min(2.5f, (millis() - inicioJuego) / 30000.0f);
+      proximaCosa = millis() + 1100 - (int)(nivel * 250) + random(0, 400);
+    }
+    for (int i = 0; i < MAX_COSAS; i++) {
+      Cosa &c = cosas[i];
+      if (!c.activa) continue;
+      c.y += c.v;
+      bool dentroX = c.x + 5 >= trineoX + 2 && c.x <= trineoX + 21;
+      if (dentroX && c.y + 5 >= ty + 6 && c.y <= ty + 9) {          // ¡atrapado!
+        c.activa = false;
+        if (c.tipo == 4) { vidas--; lanzarChispas(c.x + 3, ty + 6, rgb(90, 90, 90)); if (vidas <= 0) terminarJuego(); }
+        else if (c.tipo == 5) { puntos += 5; lanzarChispas(c.x + 3, ty + 6, rgb(255, 220, 0)); }
+        else { puntos++; lanzarChispas(c.x + 3, ty + 6, COLOR_REGALO[c.tipo]); }
+      } else if (c.y > H - 3) {                                      // se cayó al suelo
+        c.activa = false;
+        if (c.tipo < 4) { vidas--; if (vidas <= 0) terminarJuego(); }
+      }
+    }
+    for (int i = 0; i < MAX_COSAS; i++) if (cosas[i].activa) dibujarCosa(cosas[i]);
+    dibujarSprite(SANTA, 14, (int)trineoX, ty);
+  }
+
+  // Chispas
+  for (int i = 0; i < MAX_CHISPAS; i++) {
+    Chispa &p = chispas[i];
+    if (!p.vida) continue;
+    p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.vida--;
+    lienzo->drawPixel((int)p.x, (int)p.y, p.color);
+  }
+  lienzo->fillRect(0, H - 3, W, 3, rgb(170, 170, 190));
+
+  char buf[32];
+  if (modo == JUGANDO) {
+    snprintf(buf, sizeof(buf), "PUNTOS %d", puntos);
+    lienzo->setTextSize(1);
+    lienzo->setTextColor(rgb(255, 255, 255));
+    lienzo->setCursor(2, 2);
+    lienzo->print(buf);
+    for (int i = 0; i < 3; i++) dibujarCorazon(W - 26 + i * 8, 2, i < vidas);
+  } else if (modo == ESPERANDO) {
+    textoCentrado("ATRAPA LOS REGALOS", 10, 1, rgb(255, 210, 80));
+    textoCentrado("PULSA JUGAR", 26, 2, arcoiris(frame * 4));
+    textoCentrado("EN EL MOVIL", 46, 1, rgb(200, 200, 220));
+  } else {
+    textoCentrado("FIN DEL JUEGO", 4, 2, rgb(255, 60, 60));
+    snprintf(buf, sizeof(buf), "PUNTOS: %d", puntos);
+    textoCentrado(buf, 26, 2, rgb(255, 255, 255));
+    if (nuevoRecord) textoCentrado("NUEVO RECORD!", 48, 1, arcoiris(frame * 6));
+    else { snprintf(buf, sizeof(buf), "RECORD: %d", record); textoCentrado(buf, 48, 1, rgb(255, 210, 80)); }
+    if (frame % 4 == 0) lanzarChispas(random(20, W - 20), random(10, 40), PALETA[random(5)]);
+  }
+}
+
+// ---------- Página web del mando ----------
+const char PAGINA[] PROGMEM = R"HTML(<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Panel de Navidad</title><style>
+body{margin:0;font-family:sans-serif;background:#0b1a2e;color:#fff;text-align:center;user-select:none;-webkit-user-select:none;touch-action:none}
+h1{font-size:22px;margin:14px 0 4px;color:#ffd24d}#info{font-size:18px;margin:6px 0 14px}
+#jugar{font-size:24px;padding:14px 40px;border:0;border-radius:12px;background:#1fa34a;color:#fff}
+.fila{display:flex;gap:12px;padding:16px}.b{flex:1;height:42vh;font-size:64px;border:0;border-radius:18px;background:#c62828;color:#fff}
+.b:active{background:#ff5252}</style></head><body>
+<h1>Atrapa los regalos</h1><div id="info">Conectando...</div>
+<button id="jugar">JUGAR</button>
+<div class="fila"><button class="b" id="izq">&#9664;</button><button class="b" id="der">&#9654;</button></div>
+<script>
+let dir=0,t=null;
+function enviar(d){fetch('/c?d='+d).catch(()=>{})}
+function pulsar(d){dir=d;enviar(d);clearInterval(t);t=setInterval(()=>enviar(dir),300)}
+function soltar(){dir=0;clearInterval(t);enviar(0)}
+for(const [id,d] of [['izq',-1],['der',1]]){const b=document.getElementById(id);
+b.addEventListener('touchstart',e=>{e.preventDefault();pulsar(d)});b.addEventListener('touchend',e=>{e.preventDefault();soltar()});
+b.addEventListener('mousedown',()=>pulsar(d));b.addEventListener('mouseup',soltar);b.addEventListener('mouseleave',()=>{if(dir===d)soltar()})}
+document.getElementById('jugar').onclick=()=>fetch('/jugar');
+setInterval(()=>fetch('/estado').then(r=>r.json()).then(s=>{
+document.getElementById('info').textContent=s.modo=='jugando'?('Puntos: '+s.puntos+'  Vidas: '+s.vidas):(s.modo=='fin'?('Fin! Puntos: '+s.puntos+'  Record: '+s.record):('Record: '+s.record));
+document.getElementById('jugar').style.visibility=s.modo=='jugando'?'hidden':'visible'}).catch(()=>{}),500);
+</script></body></html>)HTML";
+
+void configurarWeb() {
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(WIFI_NOMBRE, WIFI_CLAVE);
+  dns.start(53, "*", WiFi.softAPIP());          // portal cautivo: la web se abre sola en el móvil
+
+  servidor.on("/", []() {
+    if (modo == FIN || modo == ESPERANDO) { modo = ESPERANDO; ultimaActividad = millis(); }
+    servidor.send_P(200, "text/html", PAGINA);
+  });
+  servidor.on("/jugar", []() { empezarJuego(); servidor.send(200, "text/plain", "ok"); });
+  servidor.on("/c", []() {
+    direccion = constrain(servidor.arg("d").toInt(), -1, 1);
+    ultimaOrden = ultimaActividad = millis();
+    servidor.send(200, "text/plain", "ok");
+  });
+  servidor.on("/estado", []() {
+    char json[96];
+    const char *m = modo == JUGANDO ? "jugando" : (modo == FIN ? "fin" : "esperando");
+    snprintf(json, sizeof(json), "{\"modo\":\"%s\",\"puntos\":%d,\"vidas\":%d,\"record\":%d}", m, puntos, vidas, record);
+    servidor.send(200, "application/json", json);
+  });
+  servidor.onNotFound([]() {
+    servidor.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
+    servidor.send(302, "text/plain", "");
+  });
+  servidor.begin();
+}
+
+// ¿Está el juego activo? (si nadie toca el móvil en 60 s, vuelven las escenas)
+bool juegoActivo() {
+  if (modo == JUGANDO) {
+    if (millis() - ultimaActividad > 60000) { modo = ESPERANDO; return false; }
+    return true;
+  }
+  if (modo == FIN) {
+    if (millis() - finJuego > 12000) { modo = ESPERANDO; ultimaActividad = 0; return false; }
+    return true;
+  }
+  return ultimaActividad != 0 && millis() - ultimaActividad < 30000;   // pantalla "pulsa jugar"
+}
+
 // ================== ESCENA 1: ÁRBOL ==================
 void escenaArbol() {
   lienzo->fillScreen(0);
@@ -418,8 +885,8 @@ void escenaArbol() {
 }
 
 // ================== GESTOR DE PASES ==================
-const int NUM_ESCENAS = 3;
-const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000 };   // ms de cada pase
+const int NUM_ESCENAS = 5;
+const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000, 16000, 18000 };   // ms de cada pase
 int escena = 0;
 uint32_t inicioEscena = 0;
 
@@ -457,12 +924,32 @@ void setup() {
   for (int i = 0; i < N_ESTRELLAS; i++)
     estrellas[i] = { (int16_t)random(W), (int16_t)random(28), random(0, 628) / 100.0f };
   for (int i = 0; i < N_HUMO; i++) humo[i].vida = random(0, 60);
+  for (int i = 0; i < 14; i++)
+    copoVentana[i] = { (float)(VX0 + random(VW)), (float)(VY0 + random(VH)), random(15, 50) / 100.0f };
+  REYES[0] = { rgb(200, 150, 0), rgb(255, 190, 150), rgb(240, 240, 240) };   // Melchor
+  REYES[1] = { rgb(0, 140, 60),  rgb(240, 170, 120), rgb(120, 60, 20) };    // Gaspar
+  REYES[2] = { rgb(120, 40, 170), rgb(110, 60, 30),  rgb(20, 20, 20) };     // Baltasar
+  prefs.begin("panel", false);
+  record = prefs.getInt("record", 0);
+  configurarWeb();
   prepararBolas();
   scrollX = W;
   inicioEscena = millis();
 }
 
 void loop() {
+  dns.processNextRequest();
+  servidor.handleClient();
+
+  if (juegoActivo()) {
+    dma_display->setBrightness8(BRILLO);
+    pantallaJuego();
+    volcarAlPanel();
+    frame++;
+    delay(15);
+    return;
+  }
+
   uint32_t t = millis() - inicioEscena;
   if (t > DURACION[escena]) {
     escena = (escena + 1) % NUM_ESCENAS;
@@ -482,8 +969,10 @@ void loop() {
     case 0: escenaArbol();      break;
     case 1: escenaPapaNoel(t);  break;
     case 2: escenaMunieco(t);   break;
+    case 3: escenaChimenea(t);  break;
+    case 4: escenaReyes(t);     break;
   }
-  moverNieve();
+  if (escena != 3 && escena != 4) moverNieve();   // ni en casa ni en el desierto nieva
   volcarAlPanel();
 
   frame++;

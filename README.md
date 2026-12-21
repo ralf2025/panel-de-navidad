@@ -16,4 +16,10 @@ Escenas navideñas para un panel LED HUB75 de 3×2 módulos P5 64×32 (192×64 p
 - **v1 – Árbol**: árbol con bolas y estrella, nieve, regalos y «FELIZ NAVIDAD, ASPE!».
 - **v2 – Pases**: tres escenas con fundido: árbol, Papá Noel con renos sobre el pueblo nevado, muñeco de nieve con guirnalda y «FELICES FIESTAS».
 
+- **v3 – Chimenea, Reyes y juego**: chimenea con fuego animado y calcetines «A-S-P-E», los Reyes Magos en camello siguiendo la estrella, y el juego «Atrapa los regalos» que se controla desde el móvil.
+
+## El juego
+El ESP32 crea su propia WiFi **«Panel de Navidad»** (clave `aspe2026`). Al conectarse con el móvil se abre sola la página del mando (si no, entrar en `http://192.168.4.1`). Se pulsa JUGAR y se mueve el trineo con las flechas: los regalos dan 1 punto, la estrella dorada 5, el carbón quita una vida y dejar caer un regalo también. El récord se guarda en el ESP32. Si nadie juega en un minuto, vuelven las escenas.
+
 ![Pases](docs/pases.png)
+![Nuevos](docs/nuevos.png)
