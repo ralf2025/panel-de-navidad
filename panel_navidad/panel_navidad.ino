@@ -33,6 +33,9 @@ const char *WIFI_CLAVE  = "aspe2026";        // mínimo 8 caracteres
 
 #define PANEL_CHAIN (NUM_ROWS * NUM_COLS)
 
+// Tipos usados como parámetros de funciones (deben ir aquí arriba por el preprocesador de Arduino)
+struct Cohete { float x, y, vy, objetivo; uint8_t tipo; bool activo; };
+
 const int W = PANEL_RES_X * NUM_COLS;
 const int H = PANEL_RES_Y * NUM_ROWS;
 
@@ -802,6 +805,126 @@ void pantallaMensaje() {
   }
 }
 
+// ================== ESCENA 5: FUEGOS ARTIFICIALES ==================
+struct Particula { float x, y, vx, vy; uint8_t r, g, b, vida, vidaMax; bool purpurina; };
+const int MAX_PART = 240;
+Particula part[MAX_PART];
+
+const int MAX_COHETES = 5;
+Cohete cohetes[MAX_COHETES];
+uint32_t proximoCohete = 0;
+
+const uint8_t COLORES_FUEGO[][3] = { {255, 40, 40}, {40, 255, 80}, {60, 120, 255}, {255, 220, 40},
+                                     {255, 60, 220}, {60, 240, 255}, {255, 140, 0}, {255, 255, 255} };
+
+void nuevaParticula(float x, float y, float vx, float vy, const uint8_t *c, uint8_t vida, bool purpurina) {
+  for (int i = 0; i < MAX_PART; i++)
+    if (part[i].vida == 0) {
+      part[i] = { x, y, vx, vy, c[0], c[1], c[2], vida, vida, purpurina };
+      return;
+    }
+}
+
+void explotar(const Cohete &k) {
+  const uint8_t *c1 = COLORES_FUEGO[random(8)], *c2 = COLORES_FUEGO[random(8)];
+  switch (k.tipo) {
+    case 0:                                                   // esfera
+      for (int i = 0; i < 45; i++) {
+        float a = random(0, 628) / 100.0, v = random(30, 140) / 100.0;
+        nuevaParticula(k.x, k.y, cos(a) * v, sin(a) * v * 0.8, c1, random(35, 60), false);
+      }
+      break;
+    case 1:                                                   // doble anillo
+      for (int i = 0; i < 32; i++) {
+        float a = i * 6.283 / 32;
+        nuevaParticula(k.x, k.y, cos(a) * 1.5, sin(a) * 1.2, c1, 50, false);
+        nuevaParticula(k.x, k.y, cos(a) * 0.8, sin(a) * 0.65, c2, 45, false);
+      }
+      break;
+    case 2: {                                                 // corazón
+      const uint8_t rosa[3] = { 255, 50, 120 };
+      for (int i = 0; i < 40; i++) {
+        float t = i * 6.283 / 40;
+        float hx = 16 * pow(sin(t), 3), hy = -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t));
+        nuevaParticula(k.x, k.y, hx * 0.09, hy * 0.08, rosa, 55, false);
+      }
+      break;
+    }
+    default:                                                  // purpurina dorada
+      for (int i = 0; i < 50; i++) {
+        float a = random(0, 628) / 100.0, v = random(20, 120) / 100.0;
+        nuevaParticula(k.x, k.y, cos(a) * v, sin(a) * v * 0.8, COLORES_FUEGO[3], random(40, 70), true);
+      }
+  }
+}
+
+void escenaFuegos(uint32_t t) {
+  lienzo->fillScreen(CIELO);
+  for (int i = 0; i < N_ESTRELLAS; i++) lienzo->drawPixel(estrellas[i].x, estrellas[i].y, rgb(70, 70, 90));
+
+  // Lanzar cohetes
+  if (millis() > proximoCohete) {
+    for (int i = 0; i < MAX_COHETES; i++)
+      if (!cohetes[i].activo) {
+        cohetes[i] = { (float)random(20, W - 20), (float)(H - 14), -random(130, 180) / 100.0f,
+                       (float)random(8, 28), (uint8_t)random(4), true };
+        break;
+      }
+    proximoCohete = millis() + random(300, 800);
+  }
+
+  // Mover cohetes con su estela
+  for (int i = 0; i < MAX_COHETES; i++) {
+    Cohete &k = cohetes[i];
+    if (!k.activo) continue;
+    k.y += k.vy;
+    k.vy += 0.018;
+    const uint8_t chispa[3] = { 255, 180, 80 };
+    if (random(2)) nuevaParticula(k.x + random(-1, 2) * 0.3, k.y + 1, 0, 0.15, chispa, 10, false);
+    lienzo->drawPixel((int)k.x, (int)k.y, rgb(255, 230, 180));
+    if (k.y <= k.objetivo || k.vy > -0.25) { explotar(k); k.activo = false; }
+  }
+
+  // Partículas: gravedad, rozamiento y se apagan poco a poco
+  for (int i = 0; i < MAX_PART; i++) {
+    Particula &p = part[i];
+    if (!p.vida) continue;
+    p.x += p.vx; p.y += p.vy;
+    p.vx *= 0.97; p.vy = p.vy * 0.97 + 0.025;
+    p.vida--;
+    float f = (float)p.vida / p.vidaMax;
+    f = f * sqrt(f);                                          // se apagan suave pero brillan más
+    if (p.purpurina && random(3) == 0) f = 1.0;               // destellos
+    if (p.y < H - 3)
+      lienzo->drawPixel((int)p.x, (int)p.y, rgb(p.r * f, p.g * f, p.b * f));
+  }
+
+  // Ciudad al fondo con ventanas encendidas
+  const int edif[][3] = { {0, 10, 14}, {14, 7, 12}, {26, 16, 10}, {36, 9, 16}, {52, 12, 11}, {64, 8, 18},
+                          {72, 14, 9}, {86, 6, 15}, {98, 18, 12}, {116, 9, 17}, {125, 13, 10},
+                          {138, 7, 13}, {151, 15, 16}, {166, 10, 11}, {176, 16, 14} };
+  for (auto &e : edif) {
+    int x = e[0], w = e[2] + 2, h = e[1];
+    lienzo->fillRect(x, H - 3 - h, w, h, rgb(20, 20, 35));
+    for (int yy = H - h; yy < H - 4; yy += 3)
+      for (int xx = x + 2; xx < x + w - 1; xx += 3)
+        if (((xx * 7 + yy * 13) % 5) < 2) lienzo->drawPixel(xx, yy, rgb(200, 160, 40));
+  }
+  lienzo->fillRect(0, H - 3, W, 3, rgb(15, 15, 25));
+
+  // "FELIZ 2027" brillando a mitad del pase
+  if (t > 5000) {
+    const char *txt = "FELIZ 2027";
+    lienzo->setTextSize(2);
+    int x0 = (W - (int)strlen(txt) * 12) / 2;
+    for (int i = 0; txt[i]; i++) {
+      lienzo->setTextColor(arcoiris((uint8_t)(i * 25 + frame * 5)));
+      lienzo->setCursor(x0 + i * 12, 22);
+      lienzo->print(txt[i]);
+    }
+  }
+}
+
 // ================== FOTOS Y VÍDEOS DESDE EL MÓVIL ==================
 uint16_t *fotoBuf = nullptr;        // foto guardada (RGB565, W x H)
 size_t subidaPos = 0;
@@ -835,7 +958,7 @@ void subidaFoto() {
     hayFoto = true;
     File f = LittleFS.open("/foto.bin", "w");
     if (f) { f.write((uint8_t *)fotoBuf, W * H * 2); f.close(); }
-    escenaFija = 4;
+    escenaFija = 5;
     cambioPantalla = true;
   }
 }
@@ -881,7 +1004,7 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 .c.sel{border-color:#fff;transform:scale(1.15)}
 .emo{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:10px 8px 0}
 .e{font-size:30px;width:48px;height:48px;border:0;border-radius:10px;background:#1e3a5f;padding:0}
-.pan{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 10px 6px}
+.pan{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:0 10px 6px}
 .s{font-size:12px;padding:8px 2px;border:3px solid transparent;border-radius:12px;background:#1e3a5f;color:#fff}
 .s span{display:block;font-size:30px}.s.sel{border-color:#ffd24d;background:#2c5282}
 .fv{display:flex;gap:10px;padding:0 12px}.fv button{flex:1;font-size:20px;padding:14px 4px;border:0;border-radius:14px;background:#7b3fb5;color:#fff}
@@ -925,7 +1048,7 @@ d.onclick=()=>{col=v;[...cols.children].forEach(x=>x.classList.remove('sel'));d.
 const rej=document.getElementById('rej');
 P.forEach(([e,t,i])=>{const b=document.createElement('button');b.className='p';b.innerHTML='<span>'+e+'</span>'+t;
 b.onclick=()=>enviar(t,i);rej.appendChild(b)});
-const S=[[-1,0x1F501,'Todas'],[0,0x1F384,'Arbol'],[1,0x1F385,'Papa Noel'],[2,0x26C4,'Muneco'],[3,0x1F525,'Chimenea'],[4,0x1F5BC,'Foto']];
+const S=[[-1,0x1F501,'Todas'],[0,0x1F384,'Arbol'],[1,0x1F385,'Papa Noel'],[2,0x26C4,'Muneco'],[3,0x1F525,'Chimenea'],[4,0x1F386,'Fuegos'],[5,0x1F5BC,'Foto']];
 const pan=document.getElementById('pan');
 function marcar(n){[...pan.children].forEach(b=>b.classList.toggle('sel',+b.dataset.n===n))}
 S.forEach(([n,cp,t])=>{const b=document.createElement('button');b.className='s';b.dataset.n=n;
@@ -974,7 +1097,7 @@ catch(e){aviso('Reconectando...');await new Promise(r=>setTimeout(r,500))}}else 
 if(esVid)src.pause();src.remove();parar.hidden=true;fetch('/frame_fin');aviso('Video parado')};
 parar.onclick=()=>{enviando=false};
 document.getElementById('envfoto').onclick=()=>{if(!fuente)return;redibujar();aviso('Subiendo foto...');
-subir('/foto',a565()).then(r=>r.text()).then(t=>{aviso(t=='ok'?'Foto en el panel y guardada':'No se pudo guardar');marcar(4)}).catch(()=>aviso('No llega al panel'))};
+subir('/foto',a565()).then(r=>r.text()).then(t=>{aviso(t=='ok'?'Foto en el panel y guardada':'No se pudo guardar');marcar(5)}).catch(()=>aviso('No llega al panel'))};
 const E=[0x2764,0x1F9E1,0x1F49B,0x1F49A,0x1F499,0x1F49C,0x1F600,0x1F602,0x1F60D,0x1F44D,0x1F385,0x1F384,
 0x2B50,0x1F381,0x26C4,0x1F514,0x2744,0x1F389,0x1F98C,0x1F436,0x1F431,0x1F36A];
 const emo=document.getElementById('emo');
@@ -1016,7 +1139,7 @@ void configurarWeb() {
   servidor.on("/frame", HTTP_POST, []() { servidor.send(200, "text/plain", "ok"); }, subidaFrame);
   servidor.on("/frame_fin", []() { videoActivo = false; servidor.send(200, "text/plain", "ok"); });
   servidor.on("/escena", []() {
-    escenaFija = constrain(servidor.arg("n").toInt(), -1, hayFoto ? 4 : 3);
+    escenaFija = constrain(servidor.arg("n").toInt(), -1, hayFoto ? 5 : 4);
     cambioPantalla = true;
     servidor.send(200, "text/plain", "ok");
   });
@@ -1054,8 +1177,8 @@ void escenaArbol() {
 }
 
 // ================== GESTOR DE PASES ==================
-const int NUM_ESCENAS = 5;      // la 5ª (foto) solo entra si se ha subido una
-const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000, 16000, 12000 };   // ms de cada pase
+const int NUM_ESCENAS = 6;      // la 6ª (foto) solo entra si se ha subido una
+const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000, 16000, 16000, 12000 };   // ms de cada pase
 int escena = 0;
 uint32_t inicioEscena = 0;
 
@@ -1159,9 +1282,10 @@ void loop() {
     case 1: escenaPapaNoel(t);  break;
     case 2: escenaMunieco(t);   break;
     case 3: escenaChimenea(t);  break;
-    case 4: escenaFoto();       break;
+    case 4: escenaFuegos(t);    break;
+    case 5: escenaFoto();       break;
   }
-  if (escena != 3 && escena != 4) moverNieve();   // ni en casa ni sobre la foto nieva
+  if (escena == 0 || escena == 1 || escena == 2) moverNieve();   // nieve solo en las escenas de exterior
   atenderRed();
   volcarAlPanel();
 
