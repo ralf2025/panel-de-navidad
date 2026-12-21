@@ -446,11 +446,19 @@ void moverFuego() {
 }
 
 void dibujarCalcetin(int x, char letra, bool rojo) {
-  uint16_t c = rojo ? rgb(200, 0, 0) : rgb(0, 140, 40);
-  lienzo->fillRect(x, 16, 9, 3, rgb(240, 240, 240));      // puño blanco
+  uint16_t c = rojo ? rgb(255, 20, 20) : rgb(0, 160, 50);
+  uint16_t borde = rgb(15, 5, 0);
+  // Contorno oscuro para separarlo de los ladrillos
+  lienzo->fillRect(x - 1, 15, 11, 5, borde);
+  lienzo->fillRect(x, 18, 9, 10, borde);
+  lienzo->fillRect(x, 25, 12, 6, borde);
+  // Calcetín
+  lienzo->fillRect(x, 16, 9, 3, rgb(255, 255, 255));      // puño blanco
   lienzo->fillRect(x + 1, 19, 7, 8, c);                   // pierna
   lienzo->fillRect(x + 1, 26, 10, 4, c);                  // pie
-  lienzo->drawPixel(x + 10, 26, 0);
+  lienzo->fillRect(x + 9, 26, 2, 4, rgb(255, 255, 255));  // punta blanca
+  lienzo->fillRect(x + 1, 28, 2, 2, rgb(255, 255, 255));  // talón blanco
+  lienzo->drawPixel(x + 10, 26, borde);
   lienzo->setTextSize(1);
   lienzo->setTextColor(rgb(255, 255, 255));
   lienzo->setCursor(x + 2, 19);
@@ -476,11 +484,11 @@ void escenaChimenea(uint32_t t) {
   lienzo->drawFastHLine(VX0, VY0 + VH / 2, VW, rgb(110, 60, 25));
 
   // Chimenea de ladrillo
-  lienzo->fillRect(60, 16, 72, H - 19, rgb(120, 40, 25));
+  lienzo->fillRect(60, 16, 72, H - 19, rgb(95, 30, 18));
   for (int y = 16; y < H - 3; y += 4) {
-    lienzo->drawFastHLine(60, y, 72, rgb(70, 25, 15));
+    lienzo->drawFastHLine(60, y, 72, rgb(50, 16, 8));
     int desfase = ((y / 4) % 2) * 4;
-    for (int x = 60 + desfase; x < 132; x += 8) lienzo->drawFastVLine(x, y, 4, rgb(70, 25, 15));
+    for (int x = 60 + desfase; x < 132; x += 8) lienzo->drawFastVLine(x, y, 4, rgb(50, 16, 8));
   }
   lienzo->fillRect(56, 12, 80, 4, rgb(100, 55, 20));      // repisa
   lienzo->drawFastHLine(56, 12, 80, rgb(150, 90, 40));
