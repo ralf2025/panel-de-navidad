@@ -1037,7 +1037,7 @@ void configurarWeb() {
 void escenaArbol() {
   lienzo->fillScreen(0);
   dibujarTexto();
-  lienzo->fillRect(0, 0, arbolAncho() + 16, H, 0);
+  lienzo->fillRect(0, 0, arbolAncho() - 2, H, 0);   // el texto desaparece justo al llegar al árbol
   dibujarArbol();
   dibujarRegalos();
   scrollX--;
