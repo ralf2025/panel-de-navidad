@@ -23,8 +23,10 @@ Escenas navideñas para un panel LED HUB75 de 3×2 módulos P5 64×32 (192×64 p
 El ESP32 crea su propia WiFi **«Panel de Navidad»** (clave `aspe2026`). Al conectarse se abre sola la página (si no, `http://192.168.4.1`).
 - Botones con dibujo: TE QUIERO, HOLA PAPA NOEL, FELIZ NAVIDAD, ERES UNA ESTRELLA, QUIERO REGALOS, JA JA JA. Cada uno sale en el panel con su icono animado.
 - Mensaje libre: tocar 🎤, hablar con el micrófono del teclado del móvil y pulsar «MOSTRAR EN EL PANEL».
+- Emojis: teclado de 22 emojis en la página (corazones de colores, caras, Papá Noel, árbol, estrella, regalo, muñeco, campana, copo, pulgar, fiesta, reno, perro, gato, galleta). En el panel se dibujan en pixel art.
 - Colores: arcoíris, rojo, verde, azul, amarillo o blanco.
 El mensaje pasa 3 veces (o 15 s si cabe entero) y vuelven las escenas.
 
 ![Pases](docs/pases.png)
 ![Mensajes](docs/mensajes.png)
+![Emojis](docs/emojis.png)

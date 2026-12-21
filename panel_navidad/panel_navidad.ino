@@ -533,34 +533,146 @@ const int TAM_LETRA = 4;       // 24 x 32 px por letra
 const uint16_t COLORES_MSG[] = { 0, rgb(255, 30, 30), rgb(0, 200, 60), rgb(40, 120, 255),
                                  rgb(255, 210, 0), rgb(255, 255, 255) };
 
-// Convierte el texto UTF-8 del móvil a mayúsculas con la fuente del panel (CP437)
+// ---------- Emojis dibujados (11x11, se pintan al doble) ----------
+const char *const EMOJI_SPR[17][11] = {
+{ "..HH...HH..", ".HHHH.HHHH.", "HHwHHHHHHHH", "HHHHHHHHHHH", "HHHHHHHHHHH", ".HHHHHHHHH.",
+  "..HHHHHHH..", "...HHHHH...", "....HHH....", ".....H.....", "..........." },             // 0 corazón
+{ "...YYYYY...", ".YYYYYYYYY.", ".YYkYYYkYY.", "YYYkYYYkYYY", "YYYYYYYYYYY", "YkYYYYYYYkY",
+  "YYkYYYYYkYY", ".YYkkkkkYY.", ".YYYYYYYYY.", "...YYYYY...", "..........." },             // 1 sonrisa
+{ "...YYYYY...", ".YYYYYYYYY.", ".YkYkYYkYkY", "BYYYYYYYYYB", "BYkkkkkkkYB", "YYkrrrrrkYY",
+  "YYkrrrrrkYY", ".YYkkkkkYY.", ".YYYYYYYYY.", "...YYYYY...", "..........." },             // 2 risa
+{ "...YYYYY...", ".YYYYYYYYY.", ".YHHYYYHHY.", "YYHHYYYHHYY", "YYYYYYYYYYY", "YkYYYYYYYkY",
+  "YYkYYYYYkYY", ".YYkkkkkYY.", ".YYYYYYYYY.", "...YYYYY...", "..........." },             // 3 enamorado
+{ "....rrrr...", "...rrrrrrw.", "..wwwwwww..", "..sksssks..", "..sssrsss..", ".wwsssssww.",
+  ".wwwwwwwww.", ".wwwwwwwww.", "..wwwwwww..", "...wwwww...", "....www...." },             // 4 Papá Noel
+{ ".....y.....", "....GGG....", "...GGrGG...", "..GGGGGGG..", "...GGBGG...", "..GGGGGGG..",
+  ".GGyGGGGGG.", "GGGGGGGrGGG", "....nnn....", "....nnn....", "..........." },             // 5 árbol
+{ ".....y.....", ".....y.....", "....yyy....", "yyyyyyyyyyy", ".yyyyyyyyy.", "..yyyyyyy..",
+  "..yyyyyyy..", ".yyyy.yyyy.", ".yyy...yyy.", "yy.......yy", "..........." },             // 6 estrella
+{ "...yy.yy...", "....yyy....", "rrrrryrrrrr", "rrrrryrrrrr", "yyyyyyyyyyy", ".rrrryrrrr.",
+  ".rrrryrrrr.", ".rrrryrrrr.", ".rrrryrrrr.", ".rrrryrrrr.", "..........." },             // 7 regalo
+{ "...kkkkk...", "...kkkkk...", "..kkkkkkk..", "...wwwww...", "...wkwkw...", "...wwoww...",
+  "..rrrrrrr..", "..wwwkwww..", ".wwwwwwwww.", ".wwwwkwwww.", "..wwwwwww.." },             // 8 muñeco
+{ ".....y.....", "....yyy....", "...yyyyy...", "...yyyyy...", "..yyyyyyy..", "..yyyyyyy..",
+  ".yyyyyyyyy.", "yyyyyyyyyyy", ".....n.....", "...rr.rr...", "..........." },             // 9 campana
+{ ".....w.....", "..w..w..w..", "...w.w.w...", "....www....", "wwwwwwwwwww", "....www....",
+  "...w.w.w...", "..w..w..w..", ".....w.....", "...........", "..........." },             // 10 copo
+{ "....ss.....", "....ss.....", "...sss.....", "..ssss.....", "BBsssssss..", "BBssssss...",
+  "BBsssssss..", "BBssssss...", "BBsssssss..", "BBsssss....", "..........." },             // 11 pulgar
+{ "r....y..B..", "..G.....r..", "....y..G...", ".B...yyy...", "....yyyy..G", "...yyyyy...",
+  "..yyyyyy.r.", ".yyrrryy...", "yyyyyyy....", "yyyrr......", "yy........." },             // 12 fiesta
+{ "d.d.....d.d", "ddd.....ddd", ".dd.....dd.", "..dbbbbbd..", "..bbbbbbb..", "..bkbbbkb..",
+  "..bbbbbbb..", "...bbbbb...", "...bbbbb...", "....bNb....", "..........." },             // 13 reno
+{ "nn.......nn", "nnn.....nnn", "nnwwwwwwwnn", "nwwkwwwkwwn", ".wwwwwwwww.", ".wwwwkwwww.",
+  "..wwkkkww..", "..wwwrwww..", "...wwwww...", "...........", "..........." },             // 14 perro
+{ "o.........o", "oo.......oo", "ooooooooooo", "ooGoooooGoo", "ooGoooooGoo", "ooooopooooo",
+  "w.oowwwoo.w", ".w.ooooo.w.", "...ooooo...", "...........", "..........." },             // 15 gato
+{ "...nnnnn...", ".nnnnnnnnn.", ".nnknnnnnn.", "nnnnnnnknnn", "nnnnnnnnnnn", "nknnnnnnnnn",
+  "nnnnnknnnnn", ".nnnnnnnnk.", ".nnnnnnnnn.", "...nnnnn...", "..........." },             // 16 galleta
+};
+
+// Código interno (1-23) de cada emoji admitido; 0 = no admitido
+uint8_t codigoEmoji(uint32_t cp) {
+  switch (cp) {
+    case 0x2764: case 0x1F496: case 0x1F497: case 0x1F493: case 0x1F495: case 0x1F498: return 1;
+    case 0x1F9E1: return 2;
+    case 0x1F49B: return 3;
+    case 0x1F49A: return 4;
+    case 0x1F499: return 5;
+    case 0x1F49C: return 6;
+    case 0x1F600: case 0x1F603: case 0x1F604: case 0x1F601: case 0x1F60A: case 0x1F642: case 0x263A: return 7;
+    case 0x1F602: case 0x1F923: case 0x1F606: return 8;
+    case 0x1F60D: case 0x1F970: case 0x1F618: return 9;
+    case 0x1F385: case 0x1F936: return 11;
+    case 0x1F384: return 12;
+    case 0x2B50: case 0x1F31F: case 0x2728: return 13;
+    case 0x1F381: return 14;
+    case 0x26C4: case 0x2603: return 15;
+    case 0x1F514: return 16;
+    case 0x2744: return 17;
+    case 0x1F44D: return 18;
+    case 0x1F389: case 0x1F973: return 19;
+    case 0x1F98C: return 20;
+    case 0x1F436: case 0x1F415: return 21;
+    case 0x1F431: case 0x1F408: return 22;
+    case 0x1F36A: return 23;
+  }
+  return 0;
+}
+
+int spriteDeEmoji(uint8_t codigo) {
+  if (codigo <= 6) return 0;
+  const int tabla[] = { 1, 2, 3, -1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };   // códigos 7..23
+  return tabla[codigo - 7];
+}
+
+uint16_t colorEmoji(char ch, uint8_t codigo) {
+  switch (ch) {
+    case 'H': {
+      const uint16_t corazones[] = { rgb(255, 0, 40), rgb(255, 130, 0), rgb(255, 220, 0),
+                                     rgb(0, 200, 60), rgb(40, 120, 255), rgb(170, 60, 255) };
+      return codigo >= 1 && codigo <= 6 ? corazones[codigo - 1] : rgb(255, 0, 40);
+    }
+    case 'w': return rgb(255, 255, 255);
+    case 'Y': return rgb(255, 200, 0);
+    case 'k': return 0;
+    case 'r': return rgb(230, 0, 0);
+    case 'B': return rgb(40, 120, 255);
+    case 'G': return rgb(0, 160, 40);
+    case 'y': return rgb(255, 215, 0);
+    case 'n': return rgb(150, 90, 35);
+    case 'd': return rgb(90, 50, 10);
+    case 'b': return rgb(150, 95, 45);
+    case 'o': return rgb(255, 140, 0);
+    case 'p': return rgb(255, 120, 170);
+    case 's': return rgb(255, 180, 130);
+    case 'N': return (frame / 6) % 2 ? rgb(255, 0, 0) : rgb(110, 0, 0);
+  }
+  return 0;
+}
+
+// Pinta un emoji ocupando el hueco de una letra (24 x 32 px con letra tamaño 4)
+void dibujarEmoji(uint8_t codigo, int x, int y) {
+  int sp = spriteDeEmoji(codigo);
+  if (sp < 0) return;
+  int esc = TAM_LETRA / 2;                       // 2 con letra tamaño 4
+  int ox = x + (6 * TAM_LETRA - 11 * esc) / 2, oy = y + (8 * TAM_LETRA - 11 * esc) / 2;
+  for (int j = 0; j < 11; j++)
+    for (int i = 0; i < 11; i++) {
+      char ch = EMOJI_SPR[sp][j][i];
+      if (ch != '.') lienzo->fillRect(ox + i * esc, oy + j * esc, esc, esc, colorEmoji(ch, codigo));
+    }
+}
+
+// Convierte el texto UTF-8 del móvil a mayúsculas (fuente CP437) y emojis a códigos 1-23
 void prepararMensaje(const String &entrada) {
-  const char *s = entrada.c_str();
+  const uint8_t *s = (const uint8_t *)entrada.c_str();
   int n = 0;
   for (int i = 0; s[i] && n < (int)sizeof(mensajeTxt) - 1; ) {
     uint8_t c = s[i];
-    if (c < 0x80) { mensajeTxt[n++] = (c == '\n' || c == '\r') ? ' ' : toupper(c); i++; continue; }
-    if ((c == 0xC3 || c == 0xC2) && s[i + 1]) {
-      uint8_t d = s[i + 1];
-      char r = 0;
-      if (c == 0xC3) switch (d) {
-        case 0xA1: case 0x81: r = 'A'; break;
-        case 0xA9: case 0x89: r = 'E'; break;
-        case 0xAD: case 0x8D: r = 'I'; break;
-        case 0xB3: case 0x93: r = 'O'; break;
-        case 0xBA: case 0x9A: r = 'U'; break;
-        case 0xBC: case 0x9C: r = (char)0x9A; break;   // Ü
-        case 0xB1: case 0x91: r = (char)0xA5; break;   // Ñ
-        case 0xA7: case 0x87: r = 'C'; break;
-      } else {
-        if (d == 0xA1) r = (char)0xAD;                 // ¡
-        if (d == 0xBF) r = (char)0xA8;                 // ¿
-      }
-      if (r) mensajeTxt[n++] = r;
-      i += 2;
-      continue;
-    }
-    i += (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : 2;        // emojis y otros: se saltan
+    uint32_t cp; int len;
+    if (c < 0x80)              { cp = c;        len = 1; }
+    else if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; len = 2; }
+    else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; len = 3; }
+    else                       { cp = c & 0x07; len = 4; }
+    int k = 1;
+    for (; k < len && s[i + k]; k++) cp = (cp << 6) | (s[i + k] & 0x3F);
+    i += k;
+
+    char r = 0;
+    if (cp < 0x80)                                  r = (cp == '\n' || cp == '\r') ? ' ' : toupper((int)cp);
+    else if (cp == 0xD1 || cp == 0xF1)              r = (char)0xA5;      // Ñ
+    else if (cp == 0xDC || cp == 0xFC)              r = (char)0x9A;      // Ü
+    else if (cp == 0xA1)                            r = (char)0xAD;      // ¡
+    else if (cp == 0xBF)                            r = (char)0xA8;      // ¿
+    else if (cp == 0xC7 || cp == 0xE7)              r = 'C';
+    else if ((cp >= 0xC0 && cp <= 0xC5) || (cp >= 0xE0 && cp <= 0xE5)) r = 'A';
+    else if ((cp >= 0xC8 && cp <= 0xCB) || (cp >= 0xE8 && cp <= 0xEB)) r = 'E';
+    else if ((cp >= 0xCC && cp <= 0xCF) || (cp >= 0xEC && cp <= 0xEF)) r = 'I';
+    else if ((cp >= 0xD2 && cp <= 0xD6) || (cp >= 0xF2 && cp <= 0xF6)) r = 'O';
+    else if ((cp >= 0xD9 && cp <= 0xDB) || (cp >= 0xF9 && cp <= 0xFB)) r = 'U';
+    else                                            r = (char)codigoEmoji(cp);   // 0 si no se conoce
+    if (r) mensajeTxt[n++] = r;
   }
   while (n > 0 && mensajeTxt[n - 1] == ' ') n--;
   mensajeTxt[n] = 0;
@@ -656,8 +768,11 @@ void pantallaMensaje() {
   int salto = cabe ? (int)(2 * sin(t * 0.008f)) : 0;          // los mensajes cortos botan un poco
   for (int i = 0; mensajeTxt[i]; i++) {
     uint16_t c = mensajeColor == 0 ? arcoiris((uint8_t)(i * 30 + frame * 4)) : COLORES_MSG[mensajeColor];
+    int lx = x + i * 6 * TAM_LETRA, ly = y + ((i % 2) ? salto : -salto);
+    uint8_t ch = (uint8_t)mensajeTxt[i];
+    if (ch < 32) { dibujarEmoji(ch, lx, ly); continue; }
     lienzo->setTextColor(c);
-    lienzo->setCursor(x + i * 6 * TAM_LETRA, y + ((i % 2) ? salto : -salto));
+    lienzo->setCursor(lx, ly);
     lienzo->print(mensajeTxt[i]);
   }
 
@@ -691,12 +806,15 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 .cols{display:flex;justify-content:center;gap:12px;padding:6px}
 .c{width:44px;height:44px;border-radius:50%;border:3px solid transparent}
 .c.sel{border-color:#fff;transform:scale(1.15)}
+.emo{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:10px 8px 0}
+.e{font-size:30px;width:48px;height:48px;border:0;border-radius:10px;background:#1e3a5f;padding:0}
 #av{min-height:26px;font-size:18px;color:#9fe1cb;padding:4px 12px}
 </style></head><body>
 <h1>Mensajes para el panel</h1>
 <div class="cols" id="cols"></div>
 <div class="rej" id="rej"></div>
-<div id="zona"><input id="txt" maxlength="60" placeholder="Escribe o habla..."><button id="mic">&#127908;</button></div>
+<div id="emo" class="emo"></div>
+<div id="zona"><input id="txt" maxlength="120" placeholder="Toca emojis, escribe o habla..."><button id="mic">&#127908;</button></div>
 <button id="env">MOSTRAR EN EL PANEL</button>
 <div id="av"></div>
 <script>
@@ -713,6 +831,11 @@ d.onclick=()=>{col=v;[...cols.children].forEach(x=>x.classList.remove('sel'));d.
 const rej=document.getElementById('rej');
 P.forEach(([e,t,i])=>{const b=document.createElement('button');b.className='p';b.innerHTML='<span>'+e+'</span>'+t;
 b.onclick=()=>enviar(t,i);rej.appendChild(b)});
+const E=[0x2764,0x1F9E1,0x1F49B,0x1F49A,0x1F499,0x1F49C,0x1F600,0x1F602,0x1F60D,0x1F44D,0x1F385,0x1F384,
+0x2B50,0x1F381,0x26C4,0x1F514,0x2744,0x1F389,0x1F98C,0x1F436,0x1F431,0x1F36A];
+const emo=document.getElementById('emo');
+E.forEach(cp=>{const b=document.createElement('button');b.className='e';b.textContent=String.fromCodePoint(cp);
+b.onclick=()=>{txt.value+=b.textContent};emo.appendChild(b)});
 document.getElementById('env').onclick=()=>{enviar(txt.value,0);txt.value=''};
 txt.addEventListener('keydown',e=>{if(e.key==='Enter'){enviar(txt.value,0);txt.value=''}});
 document.getElementById('mic').onclick=()=>{
