@@ -10,7 +10,6 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
-#include <Preferences.h>
 
 // ---------- AJUSTES DEL PANEL ----------
 #define PANEL_RES_X 64      // ancho de cada módulo
@@ -26,16 +25,12 @@
 const char *MENSAJE = "FELIZ NAVIDAD, ASPE!  ";
 const char *NOMBRE  = "ASPE";
 
-// WiFi propia del panel para el juego (el móvil se conecta a ella)
+// WiFi propia del panel para enviar mensajes desde el móvil
 const char *WIFI_NOMBRE = "Panel de Navidad";
 const char *WIFI_CLAVE  = "aspe2026";        // mínimo 8 caracteres
 // ---------------------------------------
 
 #define PANEL_CHAIN (NUM_ROWS * NUM_COLS)
-
-// Tipos usados como parámetros (deben ir antes de las funciones por el preprocesador de Arduino)
-struct Rey { uint16_t manto, piel, barba; };
-struct Cosa { float x, y, v; uint8_t tipo; bool activa; };   // tipo: 0-3 regalo, 4 carbón, 5 estrella
 
 const int W = PANEL_RES_X * NUM_COLS;
 const int H = PANEL_RES_Y * NUM_ROWS;
@@ -522,316 +517,210 @@ void escenaChimenea(uint32_t t) {
   lienzo->fillRect(0, H - 3, W, 3, rgb(70, 40, 20));      // suelo de madera
 }
 
-// ================== ESCENA 5: REYES MAGOS ==================
-const char *CAMELLO_A[] = {
-".......YyY...............",
-"......YSSSY..............",
-".......SkS...............",
-".......BBB...............",
-"......MMMMM...........cc.",
-".....MMMMMMM.........cCCk",
-".....MMMMMMM.........CCCC",
-"....RRMMMMMRR........CC..",
-"...CRRRRRRRRRC.......CC..",
-"..CCCCCCCCCCCCC.....CC...",
-".CCCCCCCCCCCCCCC...CC....",
-".CCCCCCCCCCCCCCCCCCCC....",
-"cCCCCCCCCCCCCCCCCCC......",
-"..CCCCCCCCCCCCCCCC.......",
-"...C..C.......C..C.......",
-"...C..C.......C..C.......",
-"...C..C.......C..C.......",
-"..cc.cc......cc.cc.......",
-};
-const char *CAMELLO_B[] = {
-".......YyY...............",
-"......YSSSY..............",
-".......SkS...............",
-".......BBB...............",
-"......MMMMM...........cc.",
-".....MMMMMMM.........cCCk",
-".....MMMMMMM.........CCCC",
-"....RRMMMMMRR........CC..",
-"...CRRRRRRRRRC.......CC..",
-"..CCCCCCCCCCCCC.....CC...",
-".CCCCCCCCCCCCCCC...CC....",
-".CCCCCCCCCCCCCCCCCCCC....",
-"cCCCCCCCCCCCCCCCCCC......",
-"..CCCCCCCCCCCCCCCC.......",
-"..C....C.....C....C......",
-"..C....C.....C....C......",
-".C......C...C......C.....",
-"cc......cc.cc......cc....",
-};
-
-Rey REYES[3];
-
-void dibujarCamello(const char *const *filas, int x, int y, const Rey &r) {
-  for (int j = 0; j < 18; j++)
-    for (int i = 0; filas[j][i]; i++) {
-      char ch = filas[j][i];
-      uint16_t c;
-      switch (ch) {
-        case '.': continue;
-        case 'Y': c = rgb(255, 200, 0); break;
-        case 'y': c = rgb(255, 0, 0); break;
-        case 'k': c = 0; break;
-        case 'R': c = rgb(180, 0, 0); break;
-        case 'C': c = rgb(190, 140, 70); break;
-        case 'c': c = rgb(130, 90, 40); break;
-        case 'M': c = r.manto; break;
-        case 'S': c = r.piel; break;
-        case 'B': c = r.barba; break;
-        default:  c = 0;
-      }
-      lienzo->drawPixel(x + i, y + j, c);
-    }
-}
-
-void escenaReyes(uint32_t t) {
-  lienzo->fillScreen(CIELO);
-  for (int i = 0; i < N_ESTRELLAS; i++) {
-    float b = 0.55 + 0.45 * sin(frame * 0.08 + estrellas[i].fase);
-    uint8_t v = 50 + 150 * b;
-    lienzo->drawPixel(estrellas[i].x, estrellas[i].y, rgb(v, v, v));
-  }
-
-  // Estrella de Belén con su estela
-  int ex = W - 22, ey = 9;
-  for (int i = 1; i < 26; i++) {
-    uint8_t v = 230 - i * 8;
-    lienzo->drawPixel(ex - i, ey + i / 3, rgb(v, v * 9 / 10, v / 2));
-    if (random(3) == 0) lienzo->drawPixel(ex - i, ey + i / 3 + random(-1, 2), rgb(v / 2, v / 2, v / 3));
-  }
-  int rayo = 3 + (frame / 6) % 2;
-  uint16_t oro = rgb(255, 240, 160);
-  lienzo->drawFastHLine(ex - rayo, ey, 2 * rayo + 1, oro);
-  lienzo->drawFastVLine(ex, ey - rayo, 2 * rayo + 1, oro);
-  lienzo->drawLine(ex - 2, ey - 2, ex + 2, ey + 2, oro);
-  lienzo->drawLine(ex - 2, ey + 2, ex + 2, ey - 2, oro);
-  lienzo->fillCircle(ex, ey, 1, rgb(255, 255, 255));
-
-  // Dunas
-  for (int x = 0; x < W; x++) {
-    int y1 = H - 10 + (int)(3 * sin(x * 0.045 + 1.0));
-    int y2 = H - 5 + (int)(2 * sin(x * 0.08));
-    lienzo->drawFastVLine(x, y1, H - y1, rgb(110, 75, 35));
-    lienzo->drawFastVLine(x, y2, H - y2, rgb(150, 105, 50));
-  }
-
-  // Palmera
-  int px = 22, pb = H - 8;
-  for (int i = 0; i < 22; i++) lienzo->drawPixel(px + i / 7, pb - i, rgb(110, 70, 30));
-  int cx = px + 3, cy = pb - 22;
-  uint16_t hoja = rgb(0, 120, 30);
-  lienzo->drawLine(cx, cy, cx - 9, cy + 4, hoja);  lienzo->drawLine(cx, cy, cx + 9, cy + 4, hoja);
-  lienzo->drawLine(cx, cy, cx - 7, cy - 3, hoja);  lienzo->drawLine(cx, cy, cx + 7, cy - 3, hoja);
-  lienzo->drawLine(cx, cy, cx - 4, cy + 7, hoja);  lienzo->drawLine(cx, cy, cx + 4, cy + 7, hoja);
-
-  // Los tres Reyes en caravana hacia la estrella
-  int base = -110 + (int)(t * 0.019f);
-  bool paso = (frame / 7) % 2;
-  for (int k = 0; k < 3; k++) {
-    int x = base + (2 - k) * 34;
-    int y = H - 24 + ((paso + k) % 2);
-    dibujarCamello(((paso + k) % 2) ? CAMELLO_A : CAMELLO_B, x, y, REYES[k]);
-  }
-
-  lienzo->setTextSize(1);
-  lienzo->setTextColor(rgb(255, 210, 80));
-  lienzo->setCursor(4, 3);
-  lienzo->print("YA VIENEN LOS REYES!");
-}
-
-// ================== JUEGO: ATRAPA LOS REGALOS ==================
+// ================== MENSAJES DESDE EL MÓVIL ==================
 WebServer servidor(80);
 DNSServer dns;
-Preferences prefs;
 
-enum ModoJuego { ESPERANDO, JUGANDO, FIN };
-ModoJuego modo = ESPERANDO;
-int direccion = 0;            // -1 izquierda, 0 quieto, 1 derecha
-uint32_t ultimaOrden = 0, ultimaActividad = 0, finJuego = 0, inicioJuego = 0;
-float trineoX;
-int puntos = 0, vidas = 3, record = 0;
-bool nuevoRecord = false;
+char mensajeTxt[64];
+int mensajeColor = 0;          // 0 arcoíris, 1 rojo, 2 verde, 3 azul, 4 amarillo, 5 blanco
+int mensajeIcono = 0;          // 0 ninguno, 1 corazón, 2 árbol, 3 estrella, 4 Papá Noel, 5 regalo, 6 risa
+bool mostrandoMensaje = false;
+int mensajeX = 0, mensajeVueltas = 0;
+uint32_t mensajeInicio = 0;
+const int ICONO_ANCHO = 50;
+const int TAM_LETRA = 4;       // 24 x 32 px por letra
 
-const int MAX_COSAS = 10;
-Cosa cosas[MAX_COSAS];
-uint32_t proximaCosa = 0;
+const uint16_t COLORES_MSG[] = { 0, rgb(255, 30, 30), rgb(0, 200, 60), rgb(40, 120, 255),
+                                 rgb(255, 210, 0), rgb(255, 255, 255) };
 
-struct Chispa { float x, y, vx, vy; uint8_t vida; uint16_t color; };
-const int MAX_CHISPAS = 30;
-Chispa chispas[MAX_CHISPAS];
-
-const uint16_t COLOR_REGALO[] = { rgb(220, 0, 0), rgb(0, 110, 255), rgb(0, 170, 50), rgb(200, 0, 200) };
-
-void lanzarChispas(int x, int y, uint16_t color) {
+// Convierte el texto UTF-8 del móvil a mayúsculas con la fuente del panel (CP437)
+void prepararMensaje(const String &entrada) {
+  const char *s = entrada.c_str();
   int n = 0;
-  for (int i = 0; i < MAX_CHISPAS && n < 10; i++)
-    if (chispas[i].vida == 0) {
-      chispas[i] = { (float)x, (float)y, random(-15, 16) / 10.0f, random(-25, -5) / 10.0f,
-                     (uint8_t)random(10, 20), color };
-      n++;
-    }
-}
-
-void empezarJuego() {
-  modo = JUGANDO;
-  puntos = 0; vidas = 3; nuevoRecord = false;
-  trineoX = W / 2 - 12;
-  for (int i = 0; i < MAX_COSAS; i++) cosas[i].activa = false;
-  inicioJuego = millis();
-  proximaCosa = millis() + 800;
-  ultimaActividad = millis();
-}
-
-void terminarJuego() {
-  modo = FIN;
-  finJuego = millis();
-  if (puntos > record) { record = puntos; nuevoRecord = true; prefs.putInt("record", record); }
-}
-
-void soltarCosa() {
-  for (int i = 0; i < MAX_COSAS; i++) {
-    if (cosas[i].activa) continue;
-    float nivel = min(2.5f, (millis() - inicioJuego) / 30000.0f);   // se acelera con el tiempo
-    int r = random(100);
-    uint8_t tipo = r < 15 + nivel * 6 ? 4 : (r > 95 ? 5 : random(4));
-    cosas[i] = { (float)random(4, W - 10), -6.0f, 0.35f + nivel * 0.25f + random(0, 20) / 100.0f, tipo, true };
-    break;
-  }
-}
-
-void dibujarCosa(const Cosa &c) {
-  int x = (int)c.x, y = (int)c.y;
-  if (c.tipo == 4) {                                      // carbón
-    lienzo->fillRect(x + 1, y, 4, 6, rgb(45, 45, 50));
-    lienzo->fillRect(x, y + 1, 6, 4, rgb(45, 45, 50));
-    lienzo->drawPixel(x + 2, y + 2, rgb(120, 20, 0));
-    lienzo->drawPixel(x + 4, y + 3, rgb(90, 15, 0));
-  } else if (c.tipo == 5) {                               // estrella dorada
-    uint16_t o = (frame / 3) % 2 ? rgb(255, 220, 0) : rgb(255, 255, 160);
-    lienzo->drawFastHLine(x, y + 2, 6, o);
-    lienzo->drawFastVLine(x + 2, y, 6, o);
-    lienzo->drawFastVLine(x + 3, y, 6, o);
-    lienzo->fillRect(x + 1, y + 1, 4, 4, o);
-  } else {                                                // regalo
-    lienzo->fillRect(x, y, 6, 6, COLOR_REGALO[c.tipo]);
-    lienzo->drawFastVLine(x + 2, y, 6, rgb(255, 210, 0));
-    lienzo->drawFastHLine(x, y + 2, 6, rgb(255, 210, 0));
-    lienzo->drawPixel(x + 1, y - 1, rgb(255, 210, 0));
-    lienzo->drawPixel(x + 4, y - 1, rgb(255, 210, 0));
-  }
-}
-
-void dibujarCorazon(int x, int y, bool lleno) {
-  uint16_t c = lleno ? rgb(255, 0, 40) : rgb(60, 0, 10);
-  lienzo->fillRect(x, y + 1, 7, 2, c);
-  lienzo->fillRect(x + 1, y, 2, 1, c);
-  lienzo->fillRect(x + 4, y, 2, 1, c);
-  lienzo->fillRect(x + 1, y + 3, 5, 1, c);
-  lienzo->fillRect(x + 2, y + 4, 3, 1, c);
-  lienzo->drawPixel(x + 3, y + 5, c);
-}
-
-void textoCentrado(const char *txt, int y, int tam, uint16_t color) {
-  lienzo->setTextSize(tam);
-  lienzo->setTextColor(color);
-  lienzo->setCursor((W - (int)strlen(txt) * 6 * tam) / 2, y);
-  lienzo->print(txt);
-}
-
-void pantallaJuego() {
-  lienzo->fillScreen(CIELO);
-  for (int i = 0; i < N_ESTRELLAS; i++) lienzo->drawPixel(estrellas[i].x, estrellas[i].y, rgb(90, 90, 100));
-
-  if (modo == JUGANDO) {
-    // Mover el trineo
-    if (millis() - ultimaOrden > 700) direccion = 0;     // seguridad si se pierde la orden
-    trineoX = constrain(trineoX + direccion * 2.2f, -2.0f, (float)(W - 23));
-    int ty = H - 3 - 14;
-
-    // Soltar y mover cosas
-    if (millis() > proximaCosa) {
-      soltarCosa();
-      float nivel = min(2.5f, (millis() - inicioJuego) / 30000.0f);
-      proximaCosa = millis() + 1100 - (int)(nivel * 250) + random(0, 400);
-    }
-    for (int i = 0; i < MAX_COSAS; i++) {
-      Cosa &c = cosas[i];
-      if (!c.activa) continue;
-      c.y += c.v;
-      bool dentroX = c.x + 5 >= trineoX + 2 && c.x <= trineoX + 21;
-      if (dentroX && c.y + 5 >= ty + 6 && c.y <= ty + 9) {          // ¡atrapado!
-        c.activa = false;
-        if (c.tipo == 4) { vidas--; lanzarChispas(c.x + 3, ty + 6, rgb(90, 90, 90)); if (vidas <= 0) terminarJuego(); }
-        else if (c.tipo == 5) { puntos += 5; lanzarChispas(c.x + 3, ty + 6, rgb(255, 220, 0)); }
-        else { puntos++; lanzarChispas(c.x + 3, ty + 6, COLOR_REGALO[c.tipo]); }
-      } else if (c.y > H - 3) {                                      // se cayó al suelo
-        c.activa = false;
-        if (c.tipo < 4) { vidas--; if (vidas <= 0) terminarJuego(); }
+  for (int i = 0; s[i] && n < (int)sizeof(mensajeTxt) - 1; ) {
+    uint8_t c = s[i];
+    if (c < 0x80) { mensajeTxt[n++] = (c == '\n' || c == '\r') ? ' ' : toupper(c); i++; continue; }
+    if ((c == 0xC3 || c == 0xC2) && s[i + 1]) {
+      uint8_t d = s[i + 1];
+      char r = 0;
+      if (c == 0xC3) switch (d) {
+        case 0xA1: case 0x81: r = 'A'; break;
+        case 0xA9: case 0x89: r = 'E'; break;
+        case 0xAD: case 0x8D: r = 'I'; break;
+        case 0xB3: case 0x93: r = 'O'; break;
+        case 0xBA: case 0x9A: r = 'U'; break;
+        case 0xBC: case 0x9C: r = (char)0x9A; break;   // Ü
+        case 0xB1: case 0x91: r = (char)0xA5; break;   // Ñ
+        case 0xA7: case 0x87: r = 'C'; break;
+      } else {
+        if (d == 0xA1) r = (char)0xAD;                 // ¡
+        if (d == 0xBF) r = (char)0xA8;                 // ¿
       }
+      if (r) mensajeTxt[n++] = r;
+      i += 2;
+      continue;
     }
-    for (int i = 0; i < MAX_COSAS; i++) if (cosas[i].activa) dibujarCosa(cosas[i]);
-    dibujarSprite(SANTA, 14, (int)trineoX, ty);
+    i += (c >= 0xF0) ? 4 : (c >= 0xE0) ? 3 : 2;        // emojis y otros: se saltan
   }
+  while (n > 0 && mensajeTxt[n - 1] == ' ') n--;
+  mensajeTxt[n] = 0;
+}
 
-  // Chispas
-  for (int i = 0; i < MAX_CHISPAS; i++) {
-    Chispa &p = chispas[i];
-    if (!p.vida) continue;
-    p.x += p.vx; p.y += p.vy; p.vy += 0.15; p.vida--;
-    lienzo->drawPixel((int)p.x, (int)p.y, p.color);
-  }
-  lienzo->fillRect(0, H - 3, W, 3, rgb(170, 170, 190));
+void mostrarMensaje(const String &txt, int color, int icono) {
+  prepararMensaje(txt);
+  if (!mensajeTxt[0]) return;
+  mensajeColor = constrain(color, 0, 5);
+  mensajeIcono = constrain(icono, 0, 6);
+  mostrandoMensaje = true;
+  mensajeX = W;
+  mensajeVueltas = 0;
+  mensajeInicio = millis();
+}
 
-  char buf[32];
-  if (modo == JUGANDO) {
-    snprintf(buf, sizeof(buf), "PUNTOS %d", puntos);
-    lienzo->setTextSize(1);
-    lienzo->setTextColor(rgb(255, 255, 255));
-    lienzo->setCursor(2, 2);
-    lienzo->print(buf);
-    for (int i = 0; i < 3; i++) dibujarCorazon(W - 26 + i * 8, 2, i < vidas);
-  } else if (modo == ESPERANDO) {
-    textoCentrado("ATRAPA LOS REGALOS", 10, 1, rgb(255, 210, 80));
-    textoCentrado("PULSA JUGAR", 26, 2, arcoiris(frame * 4));
-    textoCentrado("EN EL MOVIL", 46, 1, rgb(200, 200, 220));
-  } else {
-    textoCentrado("FIN DEL JUEGO", 4, 2, rgb(255, 60, 60));
-    snprintf(buf, sizeof(buf), "PUNTOS: %d", puntos);
-    textoCentrado(buf, 26, 2, rgb(255, 255, 255));
-    if (nuevoRecord) textoCentrado("NUEVO RECORD!", 48, 1, arcoiris(frame * 6));
-    else { snprintf(buf, sizeof(buf), "RECORD: %d", record); textoCentrado(buf, 48, 1, rgb(255, 210, 80)); }
-    if (frame % 4 == 0) lanzarChispas(random(20, W - 20), random(10, 40), PALETA[random(5)]);
+void dibujarSpriteGrande(const char *const *filas, int nFilas, int x, int y, int esc) {
+  for (int j = 0; j < nFilas; j++)
+    for (int i = 0; filas[j][i]; i++)
+      if (filas[j][i] != '.') lienzo->fillRect(x + i * esc, y + j * esc, esc, esc, colorSprite(filas[j][i]));
+}
+
+void dibujarIcono(int icono, uint32_t t) {
+  int cx = ICONO_ANCHO / 2, cy = H / 2 - 1;
+  switch (icono) {
+    case 1: {                                                    // corazón que late
+      int r = 8 + (int)(1.5 * sin(t * 0.012f));
+      uint16_t c = rgb(255, 0, 40);
+      lienzo->fillCircle(cx - r + 1, cy - 4, r, c);
+      lienzo->fillCircle(cx + r - 1, cy - 4, r, c);
+      lienzo->fillTriangle(cx - 2 * r + 1, cy - 1, cx + 2 * r - 1, cy - 1, cx, cy + 2 * r + 2, c);
+      lienzo->fillCircle(cx - r, cy - 7, 2, rgb(255, 150, 170));
+      break;
+    }
+    case 2: {                                                    // árbol con luces
+      uint16_t v = rgb(0, 130, 30);
+      lienzo->fillTriangle(cx, 6, cx - 12, 26, cx + 12, 26, v);
+      lienzo->fillTriangle(cx, 16, cx - 17, 42, cx + 17, 42, v);
+      lienzo->fillTriangle(cx, 28, cx - 21, 54, cx + 21, 54, v);
+      lienzo->fillRect(cx - 3, 54, 6, 6, rgb(110, 60, 20));
+      for (int i = 0; i < 10; i++) {
+        int ly = 18 + i * 4, lx = cx + ((i % 2) ? -1 : 1) * (3 + (i * 7) % (6 + i * 2));
+        if (((i + frame / 8) % 3) != 0) lienzo->fillRect(lx, ly, 2, 2, PALETA[i % 5]);
+      }
+      lienzo->fillCircle(cx, 6, 2, (frame / 8) % 2 ? rgb(255, 220, 0) : rgb(255, 255, 180));
+      break;
+    }
+    case 3: {                                                    // estrella que gira de brillo
+      uint16_t o = (frame / 6) % 2 ? rgb(255, 210, 0) : rgb(255, 250, 150);
+      lienzo->fillTriangle(cx, cy - 18, cx - 6, cy - 3, cx + 6, cy - 3, o);
+      lienzo->fillTriangle(cx - 18, cy - 4, cx + 18, cy - 4, cx, cy + 7, o);
+      lienzo->fillTriangle(cx, cy + 3, cx - 14, cy + 17, cx - 4, cy - 2, o);
+      lienzo->fillTriangle(cx, cy + 3, cx + 14, cy + 17, cx + 4, cy - 2, o);
+      for (int i = 0; i < 3; i++) lienzo->drawPixel(cx - 20 + random(40), cy - 20 + random(40), rgb(255, 255, 255));
+      break;
+    }
+    case 4:                                                      // Papá Noel en su trineo
+      dibujarSpriteGrande(SANTA, 14, 0, cy - 14 + (int)(2 * sin(t * 0.006f)), 2);
+      break;
+    case 5: {                                                    // regalo
+      lienzo->fillRect(cx - 15, cy - 8, 30, 24, rgb(200, 0, 0));
+      lienzo->fillRect(cx - 17, cy - 14, 34, 7, rgb(230, 20, 20));
+      lienzo->fillRect(cx - 3, cy - 14, 6, 30, rgb(255, 210, 0));
+      lienzo->fillCircle(cx - 6, cy - 18, 4, rgb(255, 210, 0));
+      lienzo->fillCircle(cx + 6, cy - 18, 4, rgb(255, 210, 0));
+      lienzo->fillCircle(cx, cy - 16, 2, rgb(255, 160, 0));
+      break;
+    }
+    case 6: {                                                    // carita riendo
+      lienzo->fillCircle(cx, cy, 20, rgb(255, 200, 0));
+      bool guino = (t % 2000) < 200;
+      lienzo->fillRect(cx - 9, cy - 8, 4, guino ? 1 : 5, 0);
+      lienzo->fillRect(cx + 5, cy - 8, 4, 5, 0);
+      lienzo->fillCircle(cx, cy + 5, 10, 0);
+      lienzo->fillRect(cx - 11, cy - 6, 22, 11, rgb(255, 200, 0));
+      lienzo->fillRect(cx - 6, cy + 11, 12, 3, rgb(255, 60, 80));
+      break;
+    }
   }
 }
 
-// ---------- Página web del mando ----------
+void pantallaMensaje() {
+  uint32_t t = millis() - mensajeInicio;
+  lienzo->fillScreen(0);
+  int y = (H - 8 * TAM_LETRA) / 2;
+  int ancho = strlen(mensajeTxt) * 6 * TAM_LETRA;
+  int x0 = mensajeIcono ? ICONO_ANCHO + 4 : 0;
+  bool cabe = ancho <= W - x0;
+
+  lienzo->setTextSize(TAM_LETRA);
+  lienzo->setTextWrap(false);
+  int x = cabe ? x0 + (W - x0 - ancho) / 2 : mensajeX;
+  int salto = cabe ? (int)(2 * sin(t * 0.008f)) : 0;          // los mensajes cortos botan un poco
+  for (int i = 0; mensajeTxt[i]; i++) {
+    uint16_t c = mensajeColor == 0 ? arcoiris((uint8_t)(i * 30 + frame * 4)) : COLORES_MSG[mensajeColor];
+    lienzo->setTextColor(c);
+    lienzo->setCursor(x + i * 6 * TAM_LETRA, y + ((i % 2) ? salto : -salto));
+    lienzo->print(mensajeTxt[i]);
+  }
+
+  if (mensajeIcono) {
+    lienzo->fillRect(0, 0, ICONO_ANCHO + 2, H, 0);
+    dibujarIcono(mensajeIcono, t);
+  }
+
+  // Se muestra unas vueltas (o 15 s si cabe entero) y vuelven las escenas
+  if (cabe) {
+    if (t > 15000) mostrandoMensaje = false;
+  } else {
+    mensajeX -= 2;
+    if (mensajeX < x0 - ancho) { mensajeX = W; if (++mensajeVueltas >= 3) mostrandoMensaje = false; }
+  }
+}
+
+// ---------- Página web del móvil ----------
 const char PAGINA[] PROGMEM = R"HTML(<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Panel de Navidad</title><style>
-body{margin:0;font-family:sans-serif;background:#0b1a2e;color:#fff;text-align:center;user-select:none;-webkit-user-select:none;touch-action:none}
-h1{font-size:22px;margin:14px 0 4px;color:#ffd24d}#info{font-size:18px;margin:6px 0 14px}
-#jugar{font-size:24px;padding:14px 40px;border:0;border-radius:12px;background:#1fa34a;color:#fff}
-.fila{display:flex;gap:12px;padding:16px}.b{flex:1;height:42vh;font-size:64px;border:0;border-radius:18px;background:#c62828;color:#fff}
-.b:active{background:#ff5252}</style></head><body>
-<h1>Atrapa los regalos</h1><div id="info">Conectando...</div>
-<button id="jugar">JUGAR</button>
-<div class="fila"><button class="b" id="izq">&#9664;</button><button class="b" id="der">&#9654;</button></div>
+body{margin:0;font-family:sans-serif;background:#0b1a2e;color:#fff;text-align:center}
+h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
+.rej{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 12px}
+.p{font-size:20px;padding:14px 6px;border:0;border-radius:16px;background:#1e3a5f;color:#fff}
+.p span{display:block;font-size:44px}
+#zona{padding:14px 12px 4px;display:flex;gap:8px}
+#txt{flex:1;font-size:22px;padding:12px;border-radius:12px;border:0;min-width:0}
+#mic{font-size:30px;width:64px;border:0;border-radius:12px;background:#ffd24d}
+#env{margin:10px 12px;width:calc(100% - 24px);font-size:24px;padding:14px;border:0;border-radius:14px;background:#1fa34a;color:#fff}
+.cols{display:flex;justify-content:center;gap:12px;padding:6px}
+.c{width:44px;height:44px;border-radius:50%;border:3px solid transparent}
+.c.sel{border-color:#fff;transform:scale(1.15)}
+#av{min-height:26px;font-size:18px;color:#9fe1cb;padding:4px 12px}
+</style></head><body>
+<h1>Mensajes para el panel</h1>
+<div class="cols" id="cols"></div>
+<div class="rej" id="rej"></div>
+<div id="zona"><input id="txt" maxlength="60" placeholder="Escribe o habla..."><button id="mic">&#127908;</button></div>
+<button id="env">MOSTRAR EN EL PANEL</button>
+<div id="av"></div>
 <script>
-let dir=0,t=null;
-function enviar(d){fetch('/c?d='+d).catch(()=>{})}
-function pulsar(d){dir=d;enviar(d);clearInterval(t);t=setInterval(()=>enviar(dir),300)}
-function soltar(){dir=0;clearInterval(t);enviar(0)}
-for(const [id,d] of [['izq',-1],['der',1]]){const b=document.getElementById(id);
-b.addEventListener('touchstart',e=>{e.preventDefault();pulsar(d)});b.addEventListener('touchend',e=>{e.preventDefault();soltar()});
-b.addEventListener('mousedown',()=>pulsar(d));b.addEventListener('mouseup',soltar);b.addEventListener('mouseleave',()=>{if(dir===d)soltar()})}
-document.getElementById('jugar').onclick=()=>fetch('/jugar');
-setInterval(()=>fetch('/estado').then(r=>r.json()).then(s=>{
-document.getElementById('info').textContent=s.modo=='jugando'?('Puntos: '+s.puntos+'  Vidas: '+s.vidas):(s.modo=='fin'?('Fin! Puntos: '+s.puntos+'  Record: '+s.record):('Record: '+s.record));
-document.getElementById('jugar').style.visibility=s.modo=='jugando'?'hidden':'visible'}).catch(()=>{}),500);
+const P=[['&#10084;&#65039;','TE QUIERO',1],['&#127877;','HOLA PAPA NOEL',4],['&#127876;','FELIZ NAVIDAD',2],
+['&#11088;','ERES UNA ESTRELLA',3],['&#127873;','QUIERO REGALOS',5],['&#128514;','JA JA JA',6]];
+const C=[['0',"conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"],['1','#ff2020'],['2','#00c83c'],['3','#2878ff'],['4','#ffd200'],['5','#ffffff']];
+let col='0',ico=0;const av=document.getElementById('av'),txt=document.getElementById('txt');
+function aviso(m){av.textContent=m}
+function enviar(t,i){if(!t.trim())return;fetch('/msg?t='+encodeURIComponent(t)+'&c='+col+'&i='+i)
+.then(()=>aviso('Enviado! Mira el panel')).catch(()=>aviso('No llega al panel'))}
+const cols=document.getElementById('cols');
+C.forEach(([v,bg],k)=>{const d=document.createElement('div');d.className='c'+(k==0?' sel':'');d.style.background=bg;
+d.onclick=()=>{col=v;[...cols.children].forEach(x=>x.classList.remove('sel'));d.classList.add('sel')};cols.appendChild(d)});
+const rej=document.getElementById('rej');
+P.forEach(([e,t,i])=>{const b=document.createElement('button');b.className='p';b.innerHTML='<span>'+e+'</span>'+t;
+b.onclick=()=>enviar(t,i);rej.appendChild(b)});
+document.getElementById('env').onclick=()=>{enviar(txt.value,0);txt.value=''};
+txt.addEventListener('keydown',e=>{if(e.key==='Enter'){enviar(txt.value,0);txt.value=''}});
+document.getElementById('mic').onclick=()=>{
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const teclado=()=>{txt.focus();aviso('Toca el microfono del teclado y habla. Luego pulsa MOSTRAR')};
+if(!SR||!window.isSecureContext){teclado();return}
+try{const r=new SR();r.lang='es-ES';r.onresult=e=>{txt.value=e.results[0][0].transcript;aviso('Has dicho: '+txt.value)};
+r.onerror=teclado;r.start();aviso('Te escucho...')}catch(e){teclado()}};
 </script></body></html>)HTML";
 
 void configurarWeb() {
@@ -839,40 +728,16 @@ void configurarWeb() {
   WiFi.softAP(WIFI_NOMBRE, WIFI_CLAVE);
   dns.start(53, "*", WiFi.softAPIP());          // portal cautivo: la web se abre sola en el móvil
 
-  servidor.on("/", []() {
-    if (modo == FIN || modo == ESPERANDO) { modo = ESPERANDO; ultimaActividad = millis(); }
-    servidor.send_P(200, "text/html", PAGINA);
-  });
-  servidor.on("/jugar", []() { empezarJuego(); servidor.send(200, "text/plain", "ok"); });
-  servidor.on("/c", []() {
-    direccion = constrain(servidor.arg("d").toInt(), -1, 1);
-    ultimaOrden = ultimaActividad = millis();
+  servidor.on("/", []() { servidor.send_P(200, "text/html", PAGINA); });
+  servidor.on("/msg", []() {
+    mostrarMensaje(servidor.arg("t"), servidor.arg("c").toInt(), servidor.arg("i").toInt());
     servidor.send(200, "text/plain", "ok");
-  });
-  servidor.on("/estado", []() {
-    char json[96];
-    const char *m = modo == JUGANDO ? "jugando" : (modo == FIN ? "fin" : "esperando");
-    snprintf(json, sizeof(json), "{\"modo\":\"%s\",\"puntos\":%d,\"vidas\":%d,\"record\":%d}", m, puntos, vidas, record);
-    servidor.send(200, "application/json", json);
   });
   servidor.onNotFound([]() {
     servidor.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
     servidor.send(302, "text/plain", "");
   });
   servidor.begin();
-}
-
-// ¿Está el juego activo? (si nadie toca el móvil en 60 s, vuelven las escenas)
-bool juegoActivo() {
-  if (modo == JUGANDO) {
-    if (millis() - ultimaActividad > 60000) { modo = ESPERANDO; return false; }
-    return true;
-  }
-  if (modo == FIN) {
-    if (millis() - finJuego > 12000) { modo = ESPERANDO; ultimaActividad = 0; return false; }
-    return true;
-  }
-  return ultimaActividad != 0 && millis() - ultimaActividad < 30000;   // pantalla "pulsa jugar"
 }
 
 // ================== ESCENA 1: ÁRBOL ==================
@@ -888,8 +753,8 @@ void escenaArbol() {
 }
 
 // ================== GESTOR DE PASES ==================
-const int NUM_ESCENAS = 5;
-const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000, 16000, 18000 };   // ms de cada pase
+const int NUM_ESCENAS = 4;
+const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000, 16000 };   // ms de cada pase
 int escena = 0;
 uint32_t inicioEscena = 0;
 
@@ -929,11 +794,7 @@ void setup() {
   for (int i = 0; i < N_HUMO; i++) humo[i].vida = random(0, 60);
   for (int i = 0; i < 14; i++)
     copoVentana[i] = { (float)(VX0 + random(VW)), (float)(VY0 + random(VH)), random(15, 50) / 100.0f };
-  REYES[0] = { rgb(200, 150, 0), rgb(255, 190, 150), rgb(240, 240, 240) };   // Melchor
-  REYES[1] = { rgb(0, 140, 60),  rgb(240, 170, 120), rgb(120, 60, 20) };    // Gaspar
-  REYES[2] = { rgb(120, 40, 170), rgb(110, 60, 30),  rgb(20, 20, 20) };     // Baltasar
-  prefs.begin("panel", false);
-  record = prefs.getInt("record", 0);
+  lienzo->cp437(true);
   configurarWeb();
   prepararBolas();
   scrollX = W;
@@ -944,9 +805,11 @@ void loop() {
   dns.processNextRequest();
   servidor.handleClient();
 
-  if (juegoActivo()) {
+  if (mostrandoMensaje) {
     dma_display->setBrightness8(BRILLO);
-    pantallaJuego();
+    pantallaMensaje();
+    if (!mostrandoMensaje) inicioEscena = millis();   // al acabar, el pase empieza de nuevo
+    moverNieve();
     volcarAlPanel();
     frame++;
     delay(15);
@@ -973,9 +836,8 @@ void loop() {
     case 1: escenaPapaNoel(t);  break;
     case 2: escenaMunieco(t);   break;
     case 3: escenaChimenea(t);  break;
-    case 4: escenaReyes(t);     break;
   }
-  if (escena != 3 && escena != 4) moverNieve();   // ni en casa ni en el desierto nieva
+  if (escena != 3) moverNieve();      // dentro de casa no nieva
   volcarAlPanel();
 
   frame++;
