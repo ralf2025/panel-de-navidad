@@ -32,6 +32,11 @@ const char *WIFI_CLAVE  = "aspe2026";        // mínimo 8 caracteres
 // ---------------------------------------
 
 #define PANEL_CHAIN (NUM_ROWS * NUM_COLS)
+
+// Tipos usados como parámetros (deben ir antes de las funciones por el preprocesador de Arduino)
+struct Rey { uint16_t manto, piel, barba; };
+struct Cosa { float x, y, v; uint8_t tipo; bool activa; };   // tipo: 0-3 regalo, 4 carbón, 5 estrella
+
 const int W = PANEL_RES_X * NUM_COLS;
 const int H = PANEL_RES_Y * NUM_ROWS;
 
@@ -559,7 +564,6 @@ const char *CAMELLO_B[] = {
 "cc......cc.cc......cc....",
 };
 
-struct Rey { uint16_t manto, piel, barba; };
 Rey REYES[3];
 
 void dibujarCamello(const char *const *filas, int x, int y, const Rey &r) {
@@ -652,7 +656,6 @@ float trineoX;
 int puntos = 0, vidas = 3, record = 0;
 bool nuevoRecord = false;
 
-struct Cosa { float x, y, v; uint8_t tipo; bool activa; };   // tipo: 0-3 regalo, 4 carbón, 5 estrella
 const int MAX_COSAS = 10;
 Cosa cosas[MAX_COSAS];
 uint32_t proximaCosa = 0;
