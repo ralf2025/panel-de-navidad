@@ -521,6 +521,9 @@ void escenaChimenea(uint32_t t) {
 WebServer servidor(80);
 DNSServer dns;
 
+volatile bool cambioPantalla = false;   // el móvil ha pedido otra pantalla
+int escenaFija = -1;           // -1 = bucle; 0-3 = siempre la misma pantalla
+bool fundirEntrada = false;    // fundido al cambiar de pantalla desde el móvil
 char mensajeTxt[64];
 int mensajeColor = 0;          // 0 arcoíris, 1 rojo, 2 verde, 3 azul, 4 amarillo, 5 blanco
 int mensajeIcono = 0;          // 0 ninguno, 1 corazón, 2 árbol, 3 estrella, 4 Papá Noel, 5 regalo, 6 risa
@@ -808,9 +811,14 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 .c.sel{border-color:#fff;transform:scale(1.15)}
 .emo{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:10px 8px 0}
 .e{font-size:30px;width:48px;height:48px;border:0;border-radius:10px;background:#1e3a5f;padding:0}
+.pan{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:0 10px 6px}
+.s{font-size:12px;padding:8px 2px;border:3px solid transparent;border-radius:12px;background:#1e3a5f;color:#fff}
+.s span{display:block;font-size:30px}.s.sel{border-color:#ffd24d;background:#2c5282}
 #av{min-height:26px;font-size:18px;color:#9fe1cb;padding:4px 12px}
 </style></head><body>
-<h1>Mensajes para el panel</h1>
+<h1>Panel de Navidad</h1>
+<div class="pan" id="pan"></div>
+<h1 style="font-size:18px">Mensajes</h1>
 <div class="cols" id="cols"></div>
 <div class="rej" id="rej"></div>
 <div id="emo" class="emo"></div>
@@ -831,6 +839,13 @@ d.onclick=()=>{col=v;[...cols.children].forEach(x=>x.classList.remove('sel'));d.
 const rej=document.getElementById('rej');
 P.forEach(([e,t,i])=>{const b=document.createElement('button');b.className='p';b.innerHTML='<span>'+e+'</span>'+t;
 b.onclick=()=>enviar(t,i);rej.appendChild(b)});
+const S=[[-1,0x1F501,'Todas'],[0,0x1F384,'Arbol'],[1,0x1F385,'Papa Noel'],[2,0x26C4,'Muneco'],[3,0x1F525,'Chimenea']];
+const pan=document.getElementById('pan');
+function marcar(n){[...pan.children].forEach(b=>b.classList.toggle('sel',+b.dataset.n===n))}
+S.forEach(([n,cp,t])=>{const b=document.createElement('button');b.className='s';b.dataset.n=n;
+b.innerHTML='<span>'+String.fromCodePoint(cp)+'</span>'+t;
+b.onclick=()=>fetch('/escena?n='+n).then(()=>{marcar(n);aviso(n<0?'Pasan todas en bucle':'Pantalla fija')});pan.appendChild(b)});
+fetch('/estado').then(r=>r.json()).then(e=>marcar(e.escena)).catch(()=>{});
 const E=[0x2764,0x1F9E1,0x1F49B,0x1F49A,0x1F499,0x1F49C,0x1F600,0x1F602,0x1F60D,0x1F44D,0x1F385,0x1F384,
 0x2B50,0x1F381,0x26C4,0x1F514,0x2744,0x1F389,0x1F98C,0x1F436,0x1F431,0x1F36A];
 const emo=document.getElementById('emo');
@@ -855,6 +870,16 @@ void configurarWeb() {
   servidor.on("/msg", []() {
     mostrarMensaje(servidor.arg("t"), servidor.arg("c").toInt(), servidor.arg("i").toInt());
     servidor.send(200, "text/plain", "ok");
+  });
+  servidor.on("/escena", []() {
+    escenaFija = constrain(servidor.arg("n").toInt(), -1, 3);
+    cambioPantalla = true;
+    servidor.send(200, "text/plain", "ok");
+  });
+  servidor.on("/estado", []() {
+    char json[32];
+    snprintf(json, sizeof(json), "{\"escena\":%d}", escenaFija);
+    servidor.send(200, "application/json", json);
   });
   servidor.onNotFound([]() {
     servidor.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
@@ -939,19 +964,29 @@ void loop() {
     return;
   }
 
+  if (cambioPantalla) {                          // elegida desde el móvil
+    cambioPantalla = false;
+    if (escenaFija >= 0) escena = escenaFija;
+    inicioEscena = millis();
+    scrollX = W;
+    fundirEntrada = true;
+  }
+
   uint32_t t = millis() - inicioEscena;
   if (t > DURACION[escena]) {
-    escena = (escena + 1) % NUM_ESCENAS;
+    if (escenaFija < 0) escena = (escena + 1) % NUM_ESCENAS;   // modo bucle: siguiente pase
+    else fundirEntrada = false;                                 // pantalla fija: vuelve a empezar sin fundido
     inicioEscena = millis();
     t = 0;
     if (escena == 0) scrollX = W;
   }
 
-  // Fundido suave entre pases
+  // Fundido suave entre pases (en pantalla fija solo al elegirla)
   uint32_t d = DURACION[escena];
   int b = BRILLO;
-  if (t < 600)          b = BRILLO * t / 600;
-  else if (t > d - 600) b = BRILLO * (d - t) / 600;
+  bool fundir = escenaFija < 0 || fundirEntrada;
+  if (fundir && t < 600)                      b = BRILLO * t / 600;
+  else if (escenaFija < 0 && t > d - 600)     b = BRILLO * (d - t) / 600;
   dma_display->setBrightness8(max(1, b));
 
   switch (escena) {

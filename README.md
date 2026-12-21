@@ -19,8 +19,9 @@ Escenas navideñas para un panel LED HUB75 de 3×2 módulos P5 64×32 (192×64 p
 - **v3 – Chimenea, Reyes y juego**: chimenea con fuego, Reyes Magos y juego «Atrapa los regalos» (el juego y los Reyes siguen en el historial, commit v3).
 - **v4 – Mensajes desde el móvil**: se quitan los Reyes y el juego. Desde el móvil se envían mensajes al panel con botones de dibujos, colores y dictado por voz.
 
-## Mensajes desde el móvil
+## Control desde el móvil
 El ESP32 crea su propia WiFi **«Panel de Navidad»** (clave `aspe2026`). Al conectarse se abre sola la página (si no, `http://192.168.4.1`).
+- Pantallas: 🔁 Todas (bucle con fundidos), 🎄 Árbol, 🎅 Papá Noel, ⛄ Muñeco, 🔥 Chimenea. Una pantalla elegida se queda fija hasta volver a «Todas».
 - Botones con dibujo: TE QUIERO, HOLA PAPA NOEL, FELIZ NAVIDAD, ERES UNA ESTRELLA, QUIERO REGALOS, JA JA JA. Cada uno sale en el panel con su icono animado.
 - Mensaje libre: tocar 🎤, hablar con el micrófono del teclado del móvil y pulsar «MOSTRAR EN EL PANEL».
 - Emojis: teclado de 22 emojis en la página (corazones de colores, caras, Papá Noel, árbol, estrella, regalo, muñeco, campana, copo, pulgar, fiesta, reno, perro, gato, galleta). En el panel se dibujan en pixel art.
