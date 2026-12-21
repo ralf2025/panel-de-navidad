@@ -982,9 +982,21 @@ try{const r=new SR();r.lang='es-ES';r.onresult=e=>{txt.value=e.results[0][0].tra
 r.onerror=teclado;r.start();aviso('Te escucho...')}catch(e){teclado()}};
 </script></body></html>)HTML";
 
+// Atiende la WiFi mientras espera, para que el móvil no tenga que esperar a que acabe el fotograma
+void atenderRed() {
+  dns.processNextRequest();
+  servidor.handleClient();
+}
+
+void esperarAtendiendo(uint32_t ms) {
+  uint32_t fin = millis() + ms;
+  do { atenderRed(); delay(1); } while ((int32_t)(fin - millis()) > 0);
+}
+
 void configurarWeb() {
   WiFi.mode(WIFI_AP);
   WiFi.softAP(WIFI_NOMBRE, WIFI_CLAVE);
+  WiFi.setSleep(false);                         // sin ahorro de energía: responde más rápido
   dns.start(53, "*", WiFi.softAPIP());          // portal cautivo: la web se abre sola en el móvil
 
   servidor.on("/", []() { servidor.send_P(200, "text/html", PAGINA); });
@@ -1005,6 +1017,15 @@ void configurarWeb() {
     snprintf(json, sizeof(json), "{\"escena\":%d,\"foto\":%d}", escenaFija, hayFoto ? 1 : 0);
     servidor.send(200, "application/json", json);
   });
+  // Comprobaciones de "¿hay internet?" de Android, iPhone y Windows: redirigir para que salte la página
+  const char *sondas[] = { "/generate_204", "/gen_204", "/hotspot-detect.html", "/library/test/success.html",
+                           "/connecttest.txt", "/ncsi.txt", "/redirect", "/canonical.html", "/success.txt" };
+  for (const char *u : sondas)
+    servidor.on(u, []() {
+      servidor.sendHeader("Location", "http://192.168.4.1/", true);
+      servidor.sendHeader("Cache-Control", "no-cache");
+      servidor.send(302, "text/plain", "");
+    });
   servidor.onNotFound([]() {
     servidor.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
     servidor.send(302, "text/plain", "");
@@ -1076,14 +1097,13 @@ void setup() {
 }
 
 void loop() {
-  dns.processNextRequest();
-  servidor.handleClient();
+  atenderRed();
 
   if (videoActivo) {
     if (millis() - ultimoFrameVideo < 2500) {     // el lienzo ya tiene el último fotograma
       dma_display->setBrightness8(BRILLO);
       volcarAlPanel();
-      delay(2);
+      atenderRed();
       return;
     }
     videoActivo = false;
@@ -1097,7 +1117,7 @@ void loop() {
     moverNieve();
     volcarAlPanel();
     frame++;
-    delay(15);
+    esperarAtendiendo(15);
     return;
   }
 
@@ -1134,8 +1154,9 @@ void loop() {
     case 4: escenaFoto();       break;
   }
   if (escena != 3 && escena != 4) moverNieve();   // ni en casa ni sobre la foto nieva
+  atenderRed();
   volcarAlPanel();
 
   frame++;
-  delay(20);
+  esperarAtendiendo(20);
 }
