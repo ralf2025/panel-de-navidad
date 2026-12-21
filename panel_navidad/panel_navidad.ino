@@ -328,10 +328,10 @@ void escenaPapaNoel(uint32_t t) {
   int by = 12 + (int)(3 * sin(t * 0.004f));
   bool paso = (frame / 5) % 2;
   dibujarSprite(SANTA, 14, sx, by);
-  dibujarSprite(paso ? RENO_A : RENO_B, 10, sx + 29, by + 2);
-  dibujarSprite(paso ? RENO_B : RENO_A, 10, sx + 48, by + 2);
-  lienzo->drawLine(sx + 24, by + 7, sx + 40, by + 8, rgb(255, 190, 0));   // riendas
-  lienzo->drawLine(sx + 42, by + 8, sx + 59, by + 8, rgb(255, 190, 0));
+  dibujarSprite(paso ? RENO_A : RENO_B, 10, sx + 29, by + 4);
+  dibujarSprite(paso ? RENO_B : RENO_A, 10, sx + 48, by + 4);
+  lienzo->drawLine(sx + 24, by + 7, sx + 40, by + 10, rgb(255, 190, 0));  // riendas
+  lienzo->drawLine(sx + 42, by + 10, sx + 59, by + 10, rgb(255, 190, 0));
 
   // Estela de purpurina detrás del trineo
   for (int i = 0; i < 6; i++) {
