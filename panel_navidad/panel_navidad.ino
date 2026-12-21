@@ -878,6 +878,10 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 .s span{display:block;font-size:30px}.s.sel{border-color:#ffd24d;background:#2c5282}
 .fv{display:flex;gap:10px;padding:0 12px}.fv button{flex:1;font-size:20px;padding:14px 4px;border:0;border-radius:14px;background:#7b3fb5;color:#fff}
 .ent{display:block;font-size:15px;padding:8px}#prev{width:calc(100% - 24px);image-rendering:pixelated;border-radius:6px;background:#000}
+#prev{touch-action:none;cursor:grab}.ayuda{font-size:14px;color:#cdd;padding:4px 12px}
+.zm{display:flex;align-items:center;gap:8px;padding:4px 12px;font-size:22px}.zm input{flex:1}
+.zm button{font-size:15px;padding:8px 10px;border:0;border-radius:10px;background:#1e3a5f;color:#fff}
+#envfoto{margin:6px 12px;width:calc(100% - 24px);font-size:20px;padding:12px;border:0;border-radius:12px;background:#1fa34a;color:#fff}
 #parar{margin:8px 12px;width:calc(100% - 24px);font-size:20px;padding:12px;border:0;border-radius:12px;background:#c62828;color:#fff}
 #av{min-height:26px;font-size:18px;color:#9fe1cb;padding:4px 12px}
 </style></head><body>
@@ -887,6 +891,9 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 <div class="fv"><button id="bfoto">&#128247; Foto</button><button id="bvid">&#127916; Video o GIF</button></div>
 <label class="ent"><input type="checkbox" id="entera"> Verla entera (sin recortar)</label>
 <canvas id="prev" width="192" height="64"></canvas>
+<div id="edit" hidden><div class="ayuda">Arrastra la imagen para elegir qu&eacute; parte se ve. Pellizca o usa la barra para el zoom.</div>
+<div class="zm">&#128269;<input type="range" id="zoom" min="50" max="400" value="100"><button id="centrar">Centrar</button></div>
+<button id="envfoto">ENVIAR FOTO AL PANEL</button></div>
 <button id="parar" hidden>&#9209; Parar video</button>
 <input type="file" id="ffoto" accept="image/*" hidden><input type="file" id="fvid" accept="video/*,image/gif" hidden>
 <h1 style="font-size:18px">Mensajes</h1>
@@ -920,8 +927,23 @@ fetch('/estado').then(r=>r.json()).then(e=>marcar(e.escena)).catch(()=>{});
 const cv=document.createElement('canvas');cv.width=192;cv.height=64;const cx=cv.getContext('2d',{willReadFrequently:true});
 const prev=document.getElementById('prev').getContext('2d'),entera=document.getElementById('entera'),parar=document.getElementById('parar');
 const GA=new Uint8Array(256).map((_,i)=>Math.round(255*Math.pow(i/255,1.8)));
+let zoom=1,ox=0,oy=0,fuente=null;
 function pintar(src,sw,sh){cx.fillStyle='#000';cx.fillRect(0,0,192,64);
-const r=entera.checked?Math.min(192/sw,64/sh):Math.max(192/sw,64/sh),w=sw*r,h=sh*r;cx.drawImage(src,(192-w)/2,(64-h)/2,w,h);prev.drawImage(cv,0,0)}
+const r=(entera.checked?Math.min(192/sw,64/sh):Math.max(192/sw,64/sh))*zoom,w=sw*r,h=sh*r;
+cx.drawImage(src,(192-w)/2+ox,(64-h)/2+oy,w,h);prev.drawImage(cv,0,0)}
+function redibujar(){if(fuente&&!enviando)pintar(fuente,fuente.naturalWidth,fuente.naturalHeight)}
+const zr=document.getElementById('zoom'),pv=document.getElementById('prev'),ed=document.getElementById('edit');
+function reset(){zoom=1;ox=0;oy=0;zr.value=100;redibujar()}
+zr.oninput=()=>{zoom=zr.value/100;redibujar()};document.getElementById('centrar').onclick=reset;
+entera.addEventListener('change',redibujar);
+const ptrs=new Map();let pinch=0;
+pv.addEventListener('pointerdown',e=>{pv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY})});
+pv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;const a=ptrs.get(e.pointerId),k=192/pv.clientWidth;
+if(ptrs.size==1){ox+=(e.clientX-a.x)*k;oy+=(e.clientY-a.y)*k}
+ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+if(ptrs.size==2){const [p1,p2]=[...ptrs.values()],d=Math.hypot(p1.x-p2.x,p1.y-p2.y);
+if(pinch)zoom=Math.min(4,Math.max(0.5,zoom*d/pinch));pinch=d;zr.value=Math.round(zoom*100)}redibujar()});
+const fin=e=>{ptrs.delete(e.pointerId);pinch=0};pv.addEventListener('pointerup',fin);pv.addEventListener('pointercancel',fin);
 function a565(){const d=cx.getImageData(0,0,192,64).data,o=new Uint16Array(12288);
 for(let i=0,j=0;i<d.length;i+=4,j++){const r=GA[d[i]],g=GA[d[i+1]],b=GA[d[i+2]];o[j]=((r&248)<<8)|((g&252)<<3)|(b>>3)}return o.buffer}
 function a332(){const d=cx.getImageData(0,0,192,64).data,o=new Uint8Array(12288);
@@ -930,20 +952,21 @@ function subir(url,buf){const f=new FormData();f.append('f',new Blob([buf]),'f.b
 const ffoto=document.getElementById('ffoto'),fvid=document.getElementById('fvid');let enviando=false;
 document.getElementById('bfoto').onclick=()=>ffoto.click();document.getElementById('bvid').onclick=()=>fvid.click();
 ffoto.onchange=()=>{const fl=ffoto.files[0];if(!fl)return;enviando=false;const im=new Image();
-im.onload=()=>{pintar(im,im.naturalWidth,im.naturalHeight);aviso('Subiendo foto...');
-subir('/foto',a565()).then(r=>r.text()).then(t=>{aviso(t=='ok'?'Foto en el panel y guardada':'No se pudo guardar');marcar(4)}).catch(()=>aviso('No llega al panel'))};
+im.onload=()=>{fuente=im;ed.hidden=false;reset();aviso('Mueve la foto y pulsa ENVIAR')};
 im.src=URL.createObjectURL(fl);ffoto.value=''};
 fvid.onchange=async()=>{const fl=fvid.files[0];if(!fl)return;fvid.value='';enviando=false;await new Promise(r=>setTimeout(r,300));
 let src,esVid=!fl.type.startsWith('image');
 if(esVid){src=document.createElement('video');src.muted=true;src.loop=true;src.playsInline=true;src.setAttribute('playsinline','');
 src.style.cssText='position:fixed;width:2px;height:2px;opacity:0';document.body.appendChild(src);src.src=URL.createObjectURL(fl);try{await src.play()}catch(e){}}
 else{src=new Image();src.style.cssText='position:fixed;width:2px;height:2px;opacity:0';document.body.appendChild(src);src.src=URL.createObjectURL(fl)}
-enviando=true;parar.hidden=false;let n=0;const t0=performance.now();
+fuente=null;ed.hidden=true;zoom=1;ox=0;oy=0;zr.value=100;enviando=true;parar.hidden=false;let n=0;const t0=performance.now();
 while(enviando){const sw=esVid?src.videoWidth:src.naturalWidth,sh=esVid?src.videoHeight:src.naturalHeight;
 if(sw){pintar(src,sw,sh);try{await subir('/frame',a332());n++;aviso('Video en el panel: '+(n*1000/(performance.now()-t0)).toFixed(1)+' fps')}
 catch(e){aviso('Reconectando...');await new Promise(r=>setTimeout(r,500))}}else await new Promise(r=>setTimeout(r,100))}
 if(esVid)src.pause();src.remove();parar.hidden=true;fetch('/frame_fin');aviso('Video parado')};
 parar.onclick=()=>{enviando=false};
+document.getElementById('envfoto').onclick=()=>{if(!fuente)return;redibujar();aviso('Subiendo foto...');
+subir('/foto',a565()).then(r=>r.text()).then(t=>{aviso(t=='ok'?'Foto en el panel y guardada':'No se pudo guardar');marcar(4)}).catch(()=>aviso('No llega al panel'))};
 const E=[0x2764,0x1F9E1,0x1F49B,0x1F49A,0x1F499,0x1F49C,0x1F600,0x1F602,0x1F60D,0x1F44D,0x1F385,0x1F384,
 0x2B50,0x1F381,0x26C4,0x1F514,0x2744,0x1F389,0x1F98C,0x1F436,0x1F431,0x1F36A];
 const emo=document.getElementById('emo');

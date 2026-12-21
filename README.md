@@ -22,7 +22,7 @@ Escenas navideñas para un panel LED HUB75 de 3×2 módulos P5 64×32 (192×64 p
 ## Control desde el móvil
 El ESP32 crea su propia WiFi **«Panel de Navidad»** (clave `aspe2026`). Al conectarse se abre sola la página (si no, `http://192.168.4.1`).
 - Pantallas: 🔁 Todas (bucle con fundidos), 🎄 Árbol, 🎅 Papá Noel, ⛄ Muñeco, 🔥 Chimenea, 🖼 Foto. Una pantalla elegida se queda fija hasta volver a «Todas».
-- 📷 Foto: se elige del móvil, se ajusta a 192×64 con corrección de color para LED y se guarda en la flash del ESP32 (sobrevive a apagados). Entra en el bucle como 5ª pantalla.
+- 📷 Foto: se elige del móvil, se encuadra arrastrando y con zoom (pellizco o barra) en la vista previa, se ajusta a 192×64 con corrección de color para LED y se guarda en la flash del ESP32 (sobrevive a apagados). Entra en el bucle como 5ª pantalla.
 - 🎬 Vídeo o GIF: se envía en directo, fotograma a fotograma (RGB332, unos 8-12 fps) mientras la página siga abierta.
 - Botones con dibujo: TE QUIERO, HOLA PAPA NOEL, FELIZ NAVIDAD, ERES UNA ESTRELLA, QUIERO REGALOS, JA JA JA. Cada uno sale en el panel con su icono animado.
 - Mensaje libre: tocar 🎤, hablar con el micrófono del teclado del móvil y pulsar «MOSTRAR EN EL PANEL».
