@@ -186,6 +186,243 @@ void moverNieve() {
   lienzo->fillRect(0, H - 2, W, 2, rgb(170, 170, 190));   // suelo nevado
 }
 
+
+// ================== SPRITES ==================
+const char *SANTA[] = {
+"..........rrrw...........",
+".........rrrr............",
+"........wwwwww...........",
+"........sskss............",
+"...nn...wwwwww...........",
+"..nnnn.rrwwwwrr..........",
+"..nnnn.rrrkkrrr.........y",
+"yyyyyyyyyyyyyyyyyyyyyy.y.",
+"RRRRRRRRRRRRRRRRRRRRRRy..",
+"RRRRRRRRRRRRRRRRRRRRRy...",
+".RRRRRRRRRRRRRRRRRRRy....",
+"..g......g......g...g....",
+"gggggggggggggggggggggg..g",
+".ggggggggggggggggggggggg.",
+};
+const char *RENO_A[] = {
+"...........d..d.",
+"...........dddd.",
+"............bb..",
+"...........bkbbN",
+"...........bbb..",
+".bbbbbbbbbbbb...",
+"bbbbbbbbbbbbb...",
+".bbbbbbbbbbb....",
+".b..b....b..b...",
+".b..b....b..b...",
+};
+const char *RENO_B[] = {
+"...........d..d.",
+"...........dddd.",
+"............bb..",
+"...........bkbbN",
+"...........bbb..",
+".bbbbbbbbbbbb...",
+"bbbbbbbbbbbbb...",
+".bbbbbbbbbbb....",
+"b....b..b....b..",
+"b.....b.b.....b.",
+};
+
+uint16_t colorSprite(char c) {
+  switch (c) {
+    case 'r': return rgb(220, 0, 0);
+    case 'R': return rgb(150, 0, 0);
+    case 'w': return rgb(255, 255, 255);
+    case 's': return rgb(255, 180, 130);
+    case 'k': return rgb(0, 0, 0);
+    case 'y': return rgb(255, 190, 0);
+    case 'g': return rgb(150, 150, 160);
+    case 'n': return rgb(140, 90, 40);
+    case 'b': return rgb(130, 70, 20);
+    case 'd': return rgb(90, 50, 10);
+    case 'N': return (frame / 6) % 2 ? rgb(255, 0, 0) : rgb(110, 0, 0);   // nariz de Rudolph
+  }
+  return 0;
+}
+
+void dibujarSprite(const char *const *filas, int nFilas, int x, int y) {
+  for (int j = 0; j < nFilas; j++)
+    for (int i = 0; filas[j][i]; i++)
+      if (filas[j][i] != '.') lienzo->drawPixel(x + i, y + j, colorSprite(filas[j][i]));
+}
+
+// ================== ESCENA 2: PAPÁ NOEL ==================
+struct Estrella { int16_t x, y; float fase; };
+const int N_ESTRELLAS = 40;
+Estrella estrellas[N_ESTRELLAS];
+
+struct Humo { float x, y; uint8_t vida; };
+const int N_HUMO = 18;
+Humo humo[N_HUMO];
+const int CHIMENEAS[][2] = { {27, 0}, {75, 0}, {143, 0} };   // x de cada chimenea (y se calcula)
+
+const uint16_t CIELO = 0x0003;     // azul noche muy oscuro
+
+void dibujarCasa(int x, int w, int h, uint16_t pared) {
+  int y0 = H - 3, top = y0 - h;
+  lienzo->fillRect(x, top, w, h, pared);
+  lienzo->fillTriangle(x - 2, top, x + w + 1, top, x + w / 2, top - w / 2, rgb(110, 20, 20));
+  lienzo->drawLine(x - 2, top, x + w / 2, top - w / 2, rgb(230, 230, 240));     // nieve en el tejado
+  lienzo->drawLine(x + w / 2, top - w / 2, x + w + 1, top, rgb(230, 230, 240));
+  lienzo->fillRect(x + w - 7, top - w / 2 + 2, 3, w / 2 - 3, rgb(90, 40, 30));  // chimenea
+  uint8_t parpadeo = 190 + random(0, 50);
+  uint16_t luz = rgb(255, parpadeo, 40);
+  lienzo->fillRect(x + 3, top + 3, 4, 4, luz);
+  lienzo->fillRect(x + w - 7, top + 3, 4, 4, luz);
+  lienzo->fillRect(x + w / 2 - 2, y0 - 6, 4, 6, rgb(80, 40, 10));
+}
+
+void dibujarPino(int cx, int h) {
+  int y0 = H - 3;
+  lienzo->fillTriangle(cx, y0 - h, cx - h / 3, y0 - h / 2, cx + h / 3, y0 - h / 2, rgb(0, 110, 20));
+  lienzo->fillTriangle(cx, y0 - h * 2 / 3, cx - h / 2, y0 - 2, cx + h / 2, y0 - 2, rgb(0, 90, 15));
+  lienzo->fillRect(cx - 1, y0 - 2, 2, 2, rgb(110, 60, 20));
+}
+
+void moverHumo() {
+  for (int i = 0; i < N_HUMO; i++) {
+    Humo &h = humo[i];
+    if (h.vida == 0) {
+      int c = random(3);
+      int xs[] = { 8 + 26 - 6, 62 + 20 - 6, 120 + 30 - 6 };
+      int ws[] = { 26, 20, 30 };
+      int hs[] = { 14, 11, 16 };
+      h.x = xs[c];
+      h.y = (H - 3 - hs[c]) - ws[c] / 2 + 1;
+      h.vida = random(30, 70);
+    }
+    h.y -= 0.25;
+    h.x += 0.12 + sin((frame + i * 7) * 0.1) * 0.15;
+    h.vida--;
+    uint8_t g = 40 + h.vida;
+    if (h.y > 0) lienzo->drawPixel((int)h.x, (int)h.y, rgb(g, g, g + 10));
+  }
+}
+
+void escenaPapaNoel(uint32_t t) {
+  lienzo->fillScreen(CIELO);
+  for (int i = 0; i < N_ESTRELLAS; i++) {
+    float b = 0.55 + 0.45 * sin(frame * 0.08 + estrellas[i].fase);
+    uint8_t v = 60 + 180 * b;
+    lienzo->drawPixel(estrellas[i].x, estrellas[i].y, rgb(v, v, v));
+  }
+  lienzo->fillCircle(W - 20, 12, 7, rgb(255, 240, 180));      // luna creciente
+  lienzo->fillCircle(W - 17, 10, 6, CIELO);
+
+  dibujarCasa(8, 26, 14, rgb(150, 80, 40));
+  dibujarPino(48, 20);
+  dibujarCasa(62, 20, 11, rgb(70, 70, 130));
+  dibujarPino(100, 16);
+  dibujarCasa(120, 30, 16, rgb(140, 40, 40));
+  dibujarPino(166, 22);
+  moverHumo();
+
+  // Trineo cruzando el cielo
+  int sx = -70 + (int)(t * 0.022f);
+  int by = 12 + (int)(3 * sin(t * 0.004f));
+  bool paso = (frame / 5) % 2;
+  dibujarSprite(SANTA, 14, sx, by);
+  dibujarSprite(paso ? RENO_A : RENO_B, 10, sx + 29, by + 2);
+  dibujarSprite(paso ? RENO_B : RENO_A, 10, sx + 48, by + 2);
+  lienzo->drawLine(sx + 24, by + 7, sx + 40, by + 8, rgb(255, 190, 0));   // riendas
+  lienzo->drawLine(sx + 42, by + 8, sx + 59, by + 8, rgb(255, 190, 0));
+
+  // Estela de purpurina detrás del trineo
+  for (int i = 0; i < 6; i++) {
+    int px = sx - 2 - random(0, 18), py = by + 8 + random(-3, 5);
+    lienzo->drawPixel(px, py, PALETA[random(5)]);
+  }
+
+  // "JO JO JO!" encima del trineo, a ratos
+  if ((t / 700) % 3 != 2) {
+    lienzo->setTextSize(1);
+    lienzo->setTextColor(rgb(255, 255, 255));
+    lienzo->setCursor(sx + 2, by - 10);
+    lienzo->print("JO JO JO!");
+  }
+}
+
+// ================== ESCENA 3: MUÑECO DE NIEVE ==================
+void dibujarGuirnalda() {
+  for (int x = 0; x < W; x++) {
+    int y = 4 + (int)(2 * sin(x * 0.15));
+    lienzo->drawPixel(x, y, rgb(0, 90, 0));
+    if (x % 8 == 4) {
+      int i = x / 8;
+      bool on = ((i + frame / 6) % 3) != 0;               // luces que "corren"
+      uint16_t c = on ? PALETA[(i + frame / 18) % 5] : rgb(40, 40, 40);
+      lienzo->fillRect(x, y + 1, 2, 2, c);
+    }
+  }
+}
+
+void dibujarMunieco(int cx, uint32_t t) {
+  uint16_t nieve = rgb(235, 235, 245), sombrero = rgb(40, 40, 40);
+  lienzo->fillCircle(cx, 49, 11, nieve);
+  lienzo->fillCircle(cx, 32, 8, nieve);
+  lienzo->fillCircle(cx, 20, 6, nieve);
+  lienzo->fillRect(cx - 7, 13, 15, 2, sombrero);
+  lienzo->fillRect(cx - 4, 6, 9, 7, sombrero);
+  lienzo->drawFastHLine(cx - 4, 11, 9, rgb(200, 0, 0));
+  bool parpadea = (t % 3000) < 150;
+  if (!parpadea) { lienzo->drawPixel(cx - 2, 18, 0); lienzo->drawPixel(cx + 2, 18, 0); }
+  else           { lienzo->drawFastHLine(cx - 3, 18, 2, 0); lienzo->drawFastHLine(cx + 2, 18, 2, 0); }
+  lienzo->drawFastHLine(cx, 20, 5, rgb(255, 120, 0));          // zanahoria
+  lienzo->drawFastHLine(cx - 2, 22, 5, 0);                     // sonrisa
+  lienzo->fillRect(cx - 6, 25, 13, 2, rgb(200, 0, 0));         // bufanda
+  lienzo->fillRect(cx + 3, 26, 2, 6, rgb(200, 0, 0));
+  for (int yy = 30; yy <= 38; yy += 4) lienzo->drawPixel(cx, yy, 0);
+  uint16_t rama = rgb(110, 60, 20);
+  lienzo->drawLine(cx - 8, 31, cx - 17, 24, rama);
+  int saludo = (int)(4 * sin(t * 0.008f));                    // brazo derecho saluda
+  lienzo->drawLine(cx + 8, 31, cx + 17, 22 + saludo, rama);
+}
+
+void escenaMunieco(uint32_t t) {
+  lienzo->fillScreen(0);
+  dibujarGuirnalda();
+  dibujarMunieco(30, t);
+
+  const char *lineas[] = { "FELICES", "FIESTAS" };
+  int ys[] = { 16, 38 };
+  lienzo->setTextSize(2);
+  for (int k = 0; k < 2; k++) {
+    int x0 = 60 + (W - 60 - (int)strlen(lineas[k]) * 12) / 2;
+    for (int i = 0; lineas[k][i]; i++) {
+      bool rojo = ((i + k + t / 500) % 2) == 0;
+      lienzo->setTextColor(rojo ? rgb(220, 0, 0) : rgb(0, 180, 40));
+      lienzo->setCursor(x0 + i * 12, ys[k]);
+      lienzo->print(lineas[k][i]);
+    }
+  }
+  for (int i = 0; i < 3; i++)                                  // destellos
+    lienzo->drawPixel(random(64, W), random(10, 56), rgb(255, 255, 200));
+}
+
+// ================== ESCENA 1: ÁRBOL ==================
+void escenaArbol() {
+  lienzo->fillScreen(0);
+  dibujarTexto();
+  lienzo->fillRect(0, 0, arbolAncho() + 16, H, 0);
+  dibujarArbol();
+  dibujarRegalos();
+  scrollX--;
+  int anchoTexto = strlen(MENSAJE) * 12;
+  if (scrollX < -anchoTexto) scrollX = W;
+}
+
+// ================== GESTOR DE PASES ==================
+const int NUM_ESCENAS = 3;
+const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000 };   // ms de cada pase
+int escena = 0;
+uint32_t inicioEscena = 0;
+
 void volcarAlPanel() {
   uint16_t *buf = lienzo->getBuffer();
   for (int y = 0; y < H; y++)
@@ -217,25 +454,38 @@ void setup() {
     copos[i] = { (float)random(W), (float)random(H), random(15, 70) / 100.0f,
                  (uint8_t)random(120, 255) };
   }
+  for (int i = 0; i < N_ESTRELLAS; i++)
+    estrellas[i] = { (int16_t)random(W), (int16_t)random(28), random(0, 628) / 100.0f };
+  for (int i = 0; i < N_HUMO; i++) humo[i].vida = random(0, 60);
   prepararBolas();
   scrollX = W;
+  inicioEscena = millis();
 }
 
 void loop() {
-  lienzo->fillScreen(0);
+  uint32_t t = millis() - inicioEscena;
+  if (t > DURACION[escena]) {
+    escena = (escena + 1) % NUM_ESCENAS;
+    inicioEscena = millis();
+    t = 0;
+    if (escena == 0) scrollX = W;
+  }
 
-  dibujarTexto();
-  lienzo->fillRect(0, 0, arbolAncho() + 16, H, 0);   // el texto pasa "por detrás" del árbol
-  dibujarArbol();
-  dibujarRegalos();
+  // Fundido suave entre pases
+  uint32_t d = DURACION[escena];
+  int b = BRILLO;
+  if (t < 600)          b = BRILLO * t / 600;
+  else if (t > d - 600) b = BRILLO * (d - t) / 600;
+  dma_display->setBrightness8(max(1, b));
+
+  switch (escena) {
+    case 0: escenaArbol();      break;
+    case 1: escenaPapaNoel(t);  break;
+    case 2: escenaMunieco(t);   break;
+  }
   moverNieve();
-
   volcarAlPanel();
 
-  scrollX--;
-  int anchoTexto = strlen(MENSAJE) * 12;
-  if (scrollX < -anchoTexto) scrollX = W;
-
   frame++;
-  delay(25);
+  delay(20);
 }
