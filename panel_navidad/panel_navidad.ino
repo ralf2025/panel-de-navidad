@@ -10,6 +10,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
+#include <LittleFS.h>
 
 // ---------- AJUSTES DEL PANEL ----------
 #define PANEL_RES_X 64      // ancho de cada módulo
@@ -793,6 +794,67 @@ void pantallaMensaje() {
   }
 }
 
+// ================== FOTOS Y VÍDEOS DESDE EL MÓVIL ==================
+uint16_t *fotoBuf = nullptr;        // foto guardada (RGB565, W x H)
+size_t subidaPos = 0;
+bool hayFoto = false;
+bool videoActivo = false;
+uint32_t ultimoFrameVideo = 0;
+
+bool reservarFoto() {
+  if (!fotoBuf) fotoBuf = (uint16_t *)malloc(W * H * 2);
+  return fotoBuf != nullptr;
+}
+
+void cargarFoto() {
+  File f = LittleFS.open("/foto.bin", "r");
+  if (!f) return;
+  if (f.size() == (size_t)(W * H * 2) && reservarFoto()) hayFoto = f.read((uint8_t *)fotoBuf, W * H * 2) == (size_t)(W * H * 2);
+  f.close();
+}
+
+// Foto: llega en RGB565 (24 KB) y se guarda en la flash
+void subidaFoto() {
+  HTTPUpload &u = servidor.upload();
+  if (u.status == UPLOAD_FILE_START) {
+    subidaPos = 0;
+    reservarFoto();
+  } else if (u.status == UPLOAD_FILE_WRITE && fotoBuf) {
+    size_t n = min((size_t)u.currentSize, (size_t)(W * H * 2) - subidaPos);
+    memcpy((uint8_t *)fotoBuf + subidaPos, u.buf, n);
+    subidaPos += n;
+  } else if (u.status == UPLOAD_FILE_END && fotoBuf && subidaPos == (size_t)(W * H * 2)) {
+    hayFoto = true;
+    File f = LittleFS.open("/foto.bin", "w");
+    if (f) { f.write((uint8_t *)fotoBuf, W * H * 2); f.close(); }
+    escenaFija = 4;
+    cambioPantalla = true;
+  }
+}
+
+// Vídeo en directo: cada fotograma llega en RGB332 (12 KB) y se pinta directamente en el lienzo
+void subidaFrame() {
+  HTTPUpload &u = servidor.upload();
+  uint16_t *dst = lienzo->getBuffer();
+  if (u.status == UPLOAD_FILE_START) {
+    subidaPos = 0;
+  } else if (u.status == UPLOAD_FILE_WRITE) {
+    for (size_t k = 0; k < u.currentSize && subidaPos < (size_t)(W * H); k++, subidaPos++) {
+      uint8_t b = u.buf[k];
+      uint8_t r = (b >> 5) & 7, g = (b >> 2) & 7, bl = b & 3;
+      dst[subidaPos] = ((r * 31 / 7) << 11) | ((g * 63 / 7) << 5) | (bl * 31 / 3);
+    }
+  } else if (u.status == UPLOAD_FILE_END && subidaPos == (size_t)(W * H)) {
+    videoActivo = true;
+    ultimoFrameVideo = millis();
+  }
+}
+
+void escenaFoto() {
+  if (hayFoto) memcpy(lienzo->getBuffer(), fotoBuf, W * H * 2);
+  else lienzo->fillScreen(0);
+}
+
 // ---------- Página web del móvil ----------
 const char PAGINA[] PROGMEM = R"HTML(<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -811,13 +873,22 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 .c.sel{border-color:#fff;transform:scale(1.15)}
 .emo{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:10px 8px 0}
 .e{font-size:30px;width:48px;height:48px;border:0;border-radius:10px;background:#1e3a5f;padding:0}
-.pan{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;padding:0 10px 6px}
+.pan{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 10px 6px}
 .s{font-size:12px;padding:8px 2px;border:3px solid transparent;border-radius:12px;background:#1e3a5f;color:#fff}
 .s span{display:block;font-size:30px}.s.sel{border-color:#ffd24d;background:#2c5282}
+.fv{display:flex;gap:10px;padding:0 12px}.fv button{flex:1;font-size:20px;padding:14px 4px;border:0;border-radius:14px;background:#7b3fb5;color:#fff}
+.ent{display:block;font-size:15px;padding:8px}#prev{width:calc(100% - 24px);image-rendering:pixelated;border-radius:6px;background:#000}
+#parar{margin:8px 12px;width:calc(100% - 24px);font-size:20px;padding:12px;border:0;border-radius:12px;background:#c62828;color:#fff}
 #av{min-height:26px;font-size:18px;color:#9fe1cb;padding:4px 12px}
 </style></head><body>
 <h1>Panel de Navidad</h1>
 <div class="pan" id="pan"></div>
+<h1 style="font-size:18px">Fotos y videos</h1>
+<div class="fv"><button id="bfoto">&#128247; Foto</button><button id="bvid">&#127916; Video o GIF</button></div>
+<label class="ent"><input type="checkbox" id="entera"> Verla entera (sin recortar)</label>
+<canvas id="prev" width="192" height="64"></canvas>
+<button id="parar" hidden>&#9209; Parar video</button>
+<input type="file" id="ffoto" accept="image/*" hidden><input type="file" id="fvid" accept="video/*,image/gif" hidden>
 <h1 style="font-size:18px">Mensajes</h1>
 <div class="cols" id="cols"></div>
 <div class="rej" id="rej"></div>
@@ -839,13 +910,40 @@ d.onclick=()=>{col=v;[...cols.children].forEach(x=>x.classList.remove('sel'));d.
 const rej=document.getElementById('rej');
 P.forEach(([e,t,i])=>{const b=document.createElement('button');b.className='p';b.innerHTML='<span>'+e+'</span>'+t;
 b.onclick=()=>enviar(t,i);rej.appendChild(b)});
-const S=[[-1,0x1F501,'Todas'],[0,0x1F384,'Arbol'],[1,0x1F385,'Papa Noel'],[2,0x26C4,'Muneco'],[3,0x1F525,'Chimenea']];
+const S=[[-1,0x1F501,'Todas'],[0,0x1F384,'Arbol'],[1,0x1F385,'Papa Noel'],[2,0x26C4,'Muneco'],[3,0x1F525,'Chimenea'],[4,0x1F5BC,'Foto']];
 const pan=document.getElementById('pan');
 function marcar(n){[...pan.children].forEach(b=>b.classList.toggle('sel',+b.dataset.n===n))}
 S.forEach(([n,cp,t])=>{const b=document.createElement('button');b.className='s';b.dataset.n=n;
 b.innerHTML='<span>'+String.fromCodePoint(cp)+'</span>'+t;
 b.onclick=()=>fetch('/escena?n='+n).then(()=>{marcar(n);aviso(n<0?'Pasan todas en bucle':'Pantalla fija')});pan.appendChild(b)});
 fetch('/estado').then(r=>r.json()).then(e=>marcar(e.escena)).catch(()=>{});
+const cv=document.createElement('canvas');cv.width=192;cv.height=64;const cx=cv.getContext('2d',{willReadFrequently:true});
+const prev=document.getElementById('prev').getContext('2d'),entera=document.getElementById('entera'),parar=document.getElementById('parar');
+const GA=new Uint8Array(256).map((_,i)=>Math.round(255*Math.pow(i/255,1.8)));
+function pintar(src,sw,sh){cx.fillStyle='#000';cx.fillRect(0,0,192,64);
+const r=entera.checked?Math.min(192/sw,64/sh):Math.max(192/sw,64/sh),w=sw*r,h=sh*r;cx.drawImage(src,(192-w)/2,(64-h)/2,w,h);prev.drawImage(cv,0,0)}
+function a565(){const d=cx.getImageData(0,0,192,64).data,o=new Uint16Array(12288);
+for(let i=0,j=0;i<d.length;i+=4,j++){const r=GA[d[i]],g=GA[d[i+1]],b=GA[d[i+2]];o[j]=((r&248)<<8)|((g&252)<<3)|(b>>3)}return o.buffer}
+function a332(){const d=cx.getImageData(0,0,192,64).data,o=new Uint8Array(12288);
+for(let i=0,j=0;i<d.length;i+=4,j++){o[j]=(GA[d[i]]&224)|((GA[d[i+1]]&224)>>3)|(GA[d[i+2]]>>6)}return o.buffer}
+function subir(url,buf){const f=new FormData();f.append('f',new Blob([buf]),'f.bin');return fetch(url,{method:'POST',body:f})}
+const ffoto=document.getElementById('ffoto'),fvid=document.getElementById('fvid');let enviando=false;
+document.getElementById('bfoto').onclick=()=>ffoto.click();document.getElementById('bvid').onclick=()=>fvid.click();
+ffoto.onchange=()=>{const fl=ffoto.files[0];if(!fl)return;enviando=false;const im=new Image();
+im.onload=()=>{pintar(im,im.naturalWidth,im.naturalHeight);aviso('Subiendo foto...');
+subir('/foto',a565()).then(r=>r.text()).then(t=>{aviso(t=='ok'?'Foto en el panel y guardada':'No se pudo guardar');marcar(4)}).catch(()=>aviso('No llega al panel'))};
+im.src=URL.createObjectURL(fl);ffoto.value=''};
+fvid.onchange=async()=>{const fl=fvid.files[0];if(!fl)return;fvid.value='';enviando=false;await new Promise(r=>setTimeout(r,300));
+let src,esVid=!fl.type.startsWith('image');
+if(esVid){src=document.createElement('video');src.muted=true;src.loop=true;src.playsInline=true;src.setAttribute('playsinline','');
+src.style.cssText='position:fixed;width:2px;height:2px;opacity:0';document.body.appendChild(src);src.src=URL.createObjectURL(fl);try{await src.play()}catch(e){}}
+else{src=new Image();src.style.cssText='position:fixed;width:2px;height:2px;opacity:0';document.body.appendChild(src);src.src=URL.createObjectURL(fl)}
+enviando=true;parar.hidden=false;let n=0;const t0=performance.now();
+while(enviando){const sw=esVid?src.videoWidth:src.naturalWidth,sh=esVid?src.videoHeight:src.naturalHeight;
+if(sw){pintar(src,sw,sh);try{await subir('/frame',a332());n++;aviso('Video en el panel: '+(n*1000/(performance.now()-t0)).toFixed(1)+' fps')}
+catch(e){aviso('Reconectando...');await new Promise(r=>setTimeout(r,500))}}else await new Promise(r=>setTimeout(r,100))}
+if(esVid)src.pause();src.remove();parar.hidden=true;fetch('/frame_fin');aviso('Video parado')};
+parar.onclick=()=>{enviando=false};
 const E=[0x2764,0x1F9E1,0x1F49B,0x1F49A,0x1F499,0x1F49C,0x1F600,0x1F602,0x1F60D,0x1F44D,0x1F385,0x1F384,
 0x2B50,0x1F381,0x26C4,0x1F514,0x2744,0x1F389,0x1F98C,0x1F436,0x1F431,0x1F36A];
 const emo=document.getElementById('emo');
@@ -871,14 +969,17 @@ void configurarWeb() {
     mostrarMensaje(servidor.arg("t"), servidor.arg("c").toInt(), servidor.arg("i").toInt());
     servidor.send(200, "text/plain", "ok");
   });
+  servidor.on("/foto", HTTP_POST, []() { servidor.send(200, "text/plain", hayFoto ? "ok" : "error"); }, subidaFoto);
+  servidor.on("/frame", HTTP_POST, []() { servidor.send(200, "text/plain", "ok"); }, subidaFrame);
+  servidor.on("/frame_fin", []() { videoActivo = false; servidor.send(200, "text/plain", "ok"); });
   servidor.on("/escena", []() {
-    escenaFija = constrain(servidor.arg("n").toInt(), -1, 3);
+    escenaFija = constrain(servidor.arg("n").toInt(), -1, hayFoto ? 4 : 3);
     cambioPantalla = true;
     servidor.send(200, "text/plain", "ok");
   });
   servidor.on("/estado", []() {
     char json[32];
-    snprintf(json, sizeof(json), "{\"escena\":%d}", escenaFija);
+    snprintf(json, sizeof(json), "{\"escena\":%d,\"foto\":%d}", escenaFija, hayFoto ? 1 : 0);
     servidor.send(200, "application/json", json);
   });
   servidor.onNotFound([]() {
@@ -901,8 +1002,8 @@ void escenaArbol() {
 }
 
 // ================== GESTOR DE PASES ==================
-const int NUM_ESCENAS = 4;
-const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000, 16000 };   // ms de cada pase
+const int NUM_ESCENAS = 5;      // la 5ª (foto) solo entra si se ha subido una
+const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000, 16000, 12000 };   // ms de cada pase
 int escena = 0;
 uint32_t inicioEscena = 0;
 
@@ -943,6 +1044,8 @@ void setup() {
   for (int i = 0; i < 14; i++)
     copoVentana[i] = { (float)(VX0 + random(VW)), (float)(VY0 + random(VH)), random(15, 50) / 100.0f };
   lienzo->cp437(true);
+  LittleFS.begin(true);          // la primera vez formatea la memoria
+  cargarFoto();
   configurarWeb();
   prepararBolas();
   scrollX = W;
@@ -952,6 +1055,17 @@ void setup() {
 void loop() {
   dns.processNextRequest();
   servidor.handleClient();
+
+  if (videoActivo) {
+    if (millis() - ultimoFrameVideo < 2500) {     // el lienzo ya tiene el último fotograma
+      dma_display->setBrightness8(BRILLO);
+      volcarAlPanel();
+      delay(2);
+      return;
+    }
+    videoActivo = false;
+    inicioEscena = millis();
+  }
 
   if (mostrandoMensaje) {
     dma_display->setBrightness8(BRILLO);
@@ -974,7 +1088,7 @@ void loop() {
 
   uint32_t t = millis() - inicioEscena;
   if (t > DURACION[escena]) {
-    if (escenaFija < 0) escena = (escena + 1) % NUM_ESCENAS;   // modo bucle: siguiente pase
+    if (escenaFija < 0) escena = (escena + 1) % (hayFoto ? NUM_ESCENAS : NUM_ESCENAS - 1);   // modo bucle: siguiente pase
     else fundirEntrada = false;                                 // pantalla fija: vuelve a empezar sin fundido
     inicioEscena = millis();
     t = 0;
@@ -994,8 +1108,9 @@ void loop() {
     case 1: escenaPapaNoel(t);  break;
     case 2: escenaMunieco(t);   break;
     case 3: escenaChimenea(t);  break;
+    case 4: escenaFoto();       break;
   }
-  if (escena != 3) moverNieve();      // dentro de casa no nieva
+  if (escena != 3 && escena != 4) moverNieve();   // ni en casa ni sobre la foto nieva
   volcarAlPanel();
 
   frame++;
