@@ -11,6 +11,7 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <LittleFS.h>
+#include <esp_task_wdt.h>
 
 // ---------- AJUSTES DEL PANEL ----------
 #define PANEL_RES_X 64      // ancho de cada módulo
@@ -963,19 +964,30 @@ void subidaFoto() {
   }
 }
 
-// Vídeo en directo: cada fotograma llega en RGB332 (12 KB) y se pinta directamente en el lienzo
+// Vídeo en directo: cada fotograma llega en RGB332, a 192x64 (12 KB) o en calidad ligera a 96x32 (3 KB)
+uint8_t frameBuf[192 * 64];
+
+uint16_t de332(uint8_t b) {
+  uint8_t r = (b >> 5) & 7, g = (b >> 2) & 7, bl = b & 3;
+  return ((r * 31 / 7) << 11) | ((g * 63 / 7) << 5) | (bl * 31 / 3);
+}
+
 void subidaFrame() {
   HTTPUpload &u = servidor.upload();
-  uint16_t *dst = lienzo->getBuffer();
   if (u.status == UPLOAD_FILE_START) {
     subidaPos = 0;
   } else if (u.status == UPLOAD_FILE_WRITE) {
-    for (size_t k = 0; k < u.currentSize && subidaPos < (size_t)(W * H); k++, subidaPos++) {
-      uint8_t b = u.buf[k];
-      uint8_t r = (b >> 5) & 7, g = (b >> 2) & 7, bl = b & 3;
-      dst[subidaPos] = ((r * 31 / 7) << 11) | ((g * 63 / 7) << 5) | (bl * 31 / 3);
-    }
-  } else if (u.status == UPLOAD_FILE_END && subidaPos == (size_t)(W * H)) {
+    size_t n = min((size_t)u.currentSize, sizeof(frameBuf) - subidaPos);
+    memcpy(frameBuf + subidaPos, u.buf, n);
+    subidaPos += n;
+  } else if (u.status == UPLOAD_FILE_END) {
+    uint16_t *dst = lienzo->getBuffer();
+    if (subidaPos == (size_t)(W * H)) {                       // calidad alta
+      for (int i = 0; i < W * H; i++) dst[i] = de332(frameBuf[i]);
+    } else if (subidaPos == (size_t)(W * H / 4)) {            // calidad ligera: se amplía x2
+      for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) dst[y * W + x] = de332(frameBuf[(y / 2) * (W / 2) + x / 2]);
+    } else return;                                            // fotograma incompleto: se descarta
     videoActivo = true;
     ultimoFrameVideo = millis();
   }
@@ -1079,7 +1091,11 @@ function a565(){const d=cx.getImageData(0,0,192,64).data,o=new Uint16Array(12288
 for(let i=0,j=0;i<d.length;i+=4,j++){const r=GA[d[i]],g=GA[d[i+1]],b=GA[d[i+2]];o[j]=((r&248)<<8)|((g&252)<<3)|(b>>3)}return o.buffer}
 function a332(){const d=cx.getImageData(0,0,192,64).data,o=new Uint8Array(12288);
 for(let i=0,j=0;i<d.length;i+=4,j++){o[j]=(GA[d[i]]&224)|((GA[d[i+1]]&224)>>3)|(GA[d[i+2]]>>6)}return o.buffer}
-function subir(url,buf){const f=new FormData();f.append('f',new Blob([buf]),'f.bin');return fetch(url,{method:'POST',body:f})}
+function subir(url,buf,ms){const f=new FormData();f.append('f',new Blob([buf]),'f.bin');const c=new AbortController();
+const t=setTimeout(()=>c.abort(),ms||15000);return fetch(url,{method:'POST',body:f,signal:c.signal}).finally(()=>clearTimeout(t))}
+const cvL=document.createElement('canvas');cvL.width=96;cvL.height=32;const cxL=cvL.getContext('2d',{willReadFrequently:true});
+function a332L(){cxL.drawImage(cv,0,0,96,32);const d=cxL.getImageData(0,0,96,32).data,o=new Uint8Array(3072);
+for(let i=0,j=0;i<d.length;i+=4,j++){o[j]=(GA[d[i]]&224)|((GA[d[i+1]]&224)>>3)|(GA[d[i+2]]>>6)}return o.buffer}
 const ffoto=document.getElementById('ffoto'),fvid=document.getElementById('fvid');let enviando=false;
 document.getElementById('bfoto').onclick=()=>ffoto.click();document.getElementById('bvid').onclick=()=>fvid.click();
 ffoto.onchange=()=>{const fl=ffoto.files[0];if(!fl)return;enviando=false;const im=new Image();
@@ -1091,9 +1107,15 @@ if(esVid){src=document.createElement('video');src.muted=true;src.loop=true;src.p
 src.style.cssText='position:fixed;width:2px;height:2px;opacity:0';document.body.appendChild(src);src.src=URL.createObjectURL(fl);try{await src.play()}catch(e){}}
 else{src=new Image();src.style.cssText='position:fixed;width:2px;height:2px;opacity:0';document.body.appendChild(src);src.src=URL.createObjectURL(fl)}
 fuente=null;ed.hidden=true;zoom=1;ox=0;oy=0;zr.value=100;enviando=true;parar.hidden=false;let n=0;const t0=performance.now();
+let ligera=false,media=100,buenos=0;
 while(enviando){const sw=esVid?src.videoWidth:src.naturalWidth,sh=esVid?src.videoHeight:src.naturalHeight;
-if(sw){pintar(src,sw,sh);try{await subir('/frame',a332());n++;aviso('Video en el panel: '+(n*1000/(performance.now()-t0)).toFixed(1)+' fps')}
-catch(e){aviso('Reconectando...');await new Promise(r=>setTimeout(r,500))}}else await new Promise(r=>setTimeout(r,100))}
+if(sw){pintar(src,sw,sh);const t1=performance.now();
+try{await subir('/frame',ligera?a332L():a332(),2500);n++;const dt=performance.now()-t1;media=media*0.8+dt*0.2;
+if(!ligera&&media>180){ligera=true;buenos=0}
+if(ligera&&media<70&&++buenos>40){ligera=false;media=100}
+aviso('Video: '+(n*1000/(performance.now()-t0)).toFixed(1)+' fps - calidad '+(ligera?'ligera':'alta'))}
+catch(e){ligera=true;media=300;aviso('Conexion lenta, reintentando...');await new Promise(r=>setTimeout(r,300))}}
+else await new Promise(r=>setTimeout(r,100))}
 if(esVid)src.pause();src.remove();parar.hidden=true;fetch('/frame_fin');aviso('Video parado')};
 parar.onclick=()=>{enviando=false};
 document.getElementById('envfoto').onclick=()=>{if(!fuente)return;redibujar();aviso('Subiendo foto...');
@@ -1115,8 +1137,20 @@ r.onerror=teclado;r.start();aviso('Te escucho...')}catch(e){teclado()}};
 
 // Atiende la WiFi mientras espera, para que el móvil no tenga que esperar a que acabe el fotograma
 void atenderRed() {
+  esp_task_wdt_reset();                         // "sigo vivo" para el vigilante
   dns.processNextRequest();
   servidor.handleClient();
+}
+
+// Vigilante: si el programa se cuelga más de 15 s, el ESP32 se reinicia solo
+void activarVigilante() {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  esp_task_wdt_config_t cfg = { .timeout_ms = 15000, .idle_core_mask = 0, .trigger_panic = true };
+  esp_task_wdt_reconfigure(&cfg);
+#else
+  esp_task_wdt_init(15, true);
+#endif
+  esp_task_wdt_add(NULL);
 }
 
 void esperarAtendiendo(uint32_t ms) {
@@ -1124,10 +1158,28 @@ void esperarAtendiendo(uint32_t ms) {
   do { atenderRed(); delay(1); } while ((int32_t)(fin - millis()) > 0);
 }
 
+int canalWifi = 1;
+
 void configurarWeb() {
+  // Elegir el canal más libre (1, 6 u 11) según las redes WiFi de alrededor
+  WiFi.mode(WIFI_STA);
+  int n = WiFi.scanNetworks();
+  long ocupacion[3] = { 0, 0, 0 };
+  const int canales[3] = { 1, 6, 11 };
+  for (int i = 0; i < n; i++) {
+    int ch = WiFi.channel(i), fuerza = 100 + WiFi.RSSI(i);   // redes más fuertes molestan más
+    for (int k = 0; k < 3; k++)
+      if (abs(ch - canales[k]) <= 2) ocupacion[k] += max(fuerza, 1);
+  }
+  WiFi.scanDelete();
+  int mejor = 0;
+  for (int k = 1; k < 3; k++) if (ocupacion[k] < ocupacion[mejor]) mejor = k;
+  canalWifi = canales[mejor];
+
   WiFi.mode(WIFI_AP);
-  WiFi.softAP(WIFI_NOMBRE, WIFI_CLAVE);
+  WiFi.softAP(WIFI_NOMBRE, WIFI_CLAVE, canalWifi, 0, 4);
   WiFi.setSleep(false);                         // sin ahorro de energía: responde más rápido
+  WiFi.setTxPower(WIFI_POWER_19_5dBm);          // potencia máxima
   dns.start(53, "*", WiFi.softAPIP());          // portal cautivo: la web se abre sola en el móvil
 
   servidor.on("/", []() { servidor.send_P(200, "text/html", PAGINA); });
@@ -1144,8 +1196,8 @@ void configurarWeb() {
     servidor.send(200, "text/plain", "ok");
   });
   servidor.on("/estado", []() {
-    char json[32];
-    snprintf(json, sizeof(json), "{\"escena\":%d,\"foto\":%d}", escenaFija, hayFoto ? 1 : 0);
+    char json[64];
+    snprintf(json, sizeof(json), "{\"escena\":%d,\"foto\":%d,\"canal\":%d}", escenaFija, hayFoto ? 1 : 0, canalWifi);
     servidor.send(200, "application/json", json);
   });
   // Comprobaciones de "¿hay internet?" de Android, iPhone y Windows: redirigir para que salte la página
@@ -1222,6 +1274,7 @@ void setup() {
   LittleFS.begin(true);          // la primera vez formatea la memoria
   cargarFoto();
   configurarWeb();
+  activarVigilante();
   prepararBolas();
   scrollX = W;
   inicioEscena = millis();
