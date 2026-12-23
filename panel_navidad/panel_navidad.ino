@@ -1287,18 +1287,28 @@ void setup() {
   inicioEscena = millis();
 }
 
+// Prueba de paneles: cada panel de un color con su número en la cadena (1 = el que va al ESP32).
+// Se pinta directamente por orden de cable, sin el mapa virtual, para ver qué recibe cada panel.
+GFXcanvas16 *lienzoModulo = nullptr;
+
 void patronPrueba() {
-  // Una línea blanca baja fila a fila (0,6 s por fila) y su número sale en la esquina.
-  // Si en alguna fila la línea desaparece, sale doble o salta, esa fila (o su dirección) falla.
-  int fila = (millis() / 600) % H;
-  lienzo->fillScreen(0);
-  lienzo->drawFastHLine(0, fila, W, rgb(255, 255, 255));
-  char num[8];
-  snprintf(num, sizeof(num), "%d", fila);
-  lienzo->setTextSize(1);
-  lienzo->setTextColor(rgb(255, 200, 0));
-  lienzo->setCursor(fila < 12 ? 2 : 2, fila < 12 ? 50 : 2);
-  lienzo->print(num);
+  const uint16_t col[6] = { rgb(200, 0, 0), rgb(0, 170, 0), rgb(0, 60, 220),
+                            rgb(200, 170, 0), rgb(0, 170, 170), rgb(180, 0, 180) };
+  if (!lienzoModulo) lienzoModulo = new GFXcanvas16(PANEL_RES_X, PANEL_RES_Y);
+  for (int i = 0; i < PANEL_CHAIN; i++) {
+    lienzoModulo->fillScreen(col[i % 6]);
+    lienzoModulo->drawRect(0, 0, PANEL_RES_X, PANEL_RES_Y, rgb(255, 255, 255));
+    lienzoModulo->setTextSize(3);
+    lienzoModulo->setTextColor(rgb(255, 255, 255));
+    lienzoModulo->setCursor((PANEL_RES_X - 18) / 2, (PANEL_RES_Y - 24) / 2 + 1);
+    lienzoModulo->print(i + 1);
+    uint16_t *buf = lienzoModulo->getBuffer();
+    for (int y = 0; y < PANEL_RES_Y; y++)
+      for (int x = 0; x < PANEL_RES_X; x++) {
+        int px = ROTAR_180 ? PANEL_RES_X - 1 - x : x, py = ROTAR_180 ? PANEL_RES_Y - 1 - y : y;
+        dma_display->drawPixel(i * PANEL_RES_X + px, py, buf[y * PANEL_RES_X + x]);
+      }
+  }
 }
 
 void loop() {
@@ -1306,8 +1316,7 @@ void loop() {
   if (MODO_PRUEBA) {
     dma_display->setBrightness8(40);
     patronPrueba();
-    volcarAlPanel();
-    esperarAtendiendo(50);
+    esperarAtendiendo(200);
     return;
   }
 
