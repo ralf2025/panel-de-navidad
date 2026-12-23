@@ -1300,15 +1300,26 @@ void setup() {
 GFXcanvas16 *lienzoModulo = nullptr;
 
 void patronPrueba() {
-  // Cada panel entero de un color distinto. Cada 3 s los colores rotan, así cada panel
-  // pasa por rojo, verde, azul y blanco (comprueba los tres canales de color de cada uno).
+  // Cada panel con su número de cadena (1 = el conectado al ESP32) sobre un color.
+  // Cada 3 s los colores rotan: cada panel pasa por rojo, verde, azul y blanco.
   const uint16_t col[4] = { rgb(255, 0, 0), rgb(0, 255, 0), rgb(0, 0, 255), rgb(255, 255, 255) };
   int paso = (millis() / 3000) % 4;
+  if (!lienzoModulo) lienzoModulo = new GFXcanvas16(PANEL_RES_X, PANEL_RES_Y);
   for (int i = 0; i < PANEL_CHAIN; i++) {
-    uint16_t c = col[(i + paso) % 4];
+    int k = (i + paso) % 4;
+    uint16_t tinta = (k == 3) ? 0 : rgb(255, 255, 255);      // número negro sobre blanco
+    lienzoModulo->fillScreen(col[k]);
+    lienzoModulo->drawRect(0, 0, PANEL_RES_X, PANEL_RES_Y, tinta);
+    lienzoModulo->setTextSize(3);
+    lienzoModulo->setTextColor(tinta);
+    lienzoModulo->setCursor((PANEL_RES_X - 18) / 2, (PANEL_RES_Y - 24) / 2 + 1);
+    lienzoModulo->print(i + 1);
+    uint16_t *buf = lienzoModulo->getBuffer();
     for (int y = 0; y < PANEL_RES_Y; y++)
-      for (int x = 0; x < PANEL_RES_X; x++)
-        dma_display->drawPixel(i * PANEL_RES_X + x, y, c);
+      for (int x = 0; x < PANEL_RES_X; x++) {
+        int px = ROTAR_180 ? PANEL_RES_X - 1 - x : x, py = ROTAR_180 ? PANEL_RES_Y - 1 - y : y;
+        dma_display->drawPixel(i * PANEL_RES_X + px, py, buf[y * PANEL_RES_X + x]);
+      }
   }
 }
 
