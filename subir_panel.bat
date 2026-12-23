@@ -1,5 +1,5 @@
 @echo off
-set "PUERTO=COM5"
+set "PUERTO=COM6"
 set "ACLI=%ProgramFiles%\Arduino CLI\arduino-cli.exe"
 if not exist "%ACLI%" for /f "delims=" %%i in ('where arduino-cli 2^>nul') do set "ACLI=%%i"
 echo Grabando el programa navideno en el ESP32 por %PUERTO%...
