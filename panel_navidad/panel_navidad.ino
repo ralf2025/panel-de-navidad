@@ -22,7 +22,7 @@
                                            // CHAIN_TOP_LEFT_DOWN, CHAIN_BOTTOM_LEFT_UP,
                                            // CHAIN_BOTTOM_RIGHT_UP (y variantes _ZZ)
 #define ROTAR_180   true    // true si el panel está montado boca abajo
-#define BRILLO      70      // 0-255. Bajo = menos consumo y menos calor
+#define BRILLO      40      // brillo inicial 0-255 (se cambia desde el móvil). Bajo = menos consumo
 // Ajustes de señal: si salen filas apagadas o píxeles movidos, prueba otros valores (uno cada vez)
 #define MODO_PRUEBA  false  // true = patrón de prueba de filas (diagnóstico); false = escenas normales
 #define LAT_BLANKING 4      // 1-4: más alto = filas más limpias (quita líneas oscuras y fantasmas)
@@ -540,6 +540,7 @@ WebServer servidor(80);
 DNSServer dns;
 
 volatile bool cambioPantalla = false;   // el móvil ha pedido otra pantalla
+int brillo = BRILLO;           // brillo actual (ajustable desde el móvil)
 int escenaFija = -1;           // -1 = bucle; 0-3 = siempre la misma pantalla
 bool fundirEntrada = false;    // fundido al cambiar de pantalla desde el móvil
 char mensajeTxt[64];
@@ -1035,6 +1036,7 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 </style></head><body>
 <h1>Panel de Navidad</h1>
 <div class="pan" id="pan"></div>
+<div class="zm">&#128262;<input type="range" id="brillo" min="5" max="150" value="40"><span id="bv">40</span></div>
 <h1 style="font-size:18px">Fotos y videos</h1>
 <div class="fv"><button id="bfoto">&#128247; Foto</button><button id="bvid">&#127916; Video o GIF</button></div>
 <label class="ent"><input type="checkbox" id="entera"> Verla entera (sin recortar)</label>
@@ -1071,7 +1073,9 @@ function marcar(n){[...pan.children].forEach(b=>b.classList.toggle('sel',+b.data
 S.forEach(([n,cp,t])=>{const b=document.createElement('button');b.className='s';b.dataset.n=n;
 b.innerHTML='<span>'+String.fromCodePoint(cp)+'</span>'+t;
 b.onclick=()=>fetch('/escena?n='+n).then(()=>{marcar(n);aviso(n<0?'Pasan todas en bucle':'Pantalla fija')});pan.appendChild(b)});
-fetch('/estado').then(r=>r.json()).then(e=>marcar(e.escena)).catch(()=>{});
+const br=document.getElementById('brillo'),bv=document.getElementById('bv');let tb=null;
+br.oninput=()=>{bv.textContent=br.value;clearTimeout(tb);tb=setTimeout(()=>fetch('/brillo?v='+br.value),150)};
+fetch('/estado').then(r=>r.json()).then(e=>{marcar(e.escena);if(e.brillo){br.value=e.brillo;bv.textContent=e.brillo}}).catch(()=>{});
 const cv=document.createElement('canvas');cv.width=192;cv.height=64;const cx=cv.getContext('2d',{willReadFrequently:true});
 const prev=document.getElementById('prev').getContext('2d'),entera=document.getElementById('entera'),parar=document.getElementById('parar');
 const GA=new Uint8Array(256).map((_,i)=>Math.round(255*Math.pow(i/255,1.8)));
@@ -1195,14 +1199,18 @@ void configurarWeb() {
   servidor.on("/foto", HTTP_POST, []() { servidor.send(200, "text/plain", hayFoto ? "ok" : "error"); }, subidaFoto);
   servidor.on("/frame", HTTP_POST, []() { servidor.send(200, "text/plain", "ok"); }, subidaFrame);
   servidor.on("/frame_fin", []() { videoActivo = false; servidor.send(200, "text/plain", "ok"); });
+  servidor.on("/brillo", []() {
+    brillo = constrain(servidor.arg("v").toInt(), 5, 255);
+    servidor.send(200, "text/plain", "ok");
+  });
   servidor.on("/escena", []() {
     escenaFija = constrain(servidor.arg("n").toInt(), -1, hayFoto ? 5 : 4);
     cambioPantalla = true;
     servidor.send(200, "text/plain", "ok");
   });
   servidor.on("/estado", []() {
-    char json[64];
-    snprintf(json, sizeof(json), "{\"escena\":%d,\"foto\":%d,\"canal\":%d}", escenaFija, hayFoto ? 1 : 0, canalWifi);
+    char json[80];
+    snprintf(json, sizeof(json), "{\"escena\":%d,\"foto\":%d,\"canal\":%d,\"brillo\":%d}", escenaFija, hayFoto ? 1 : 0, canalWifi, brillo);
     servidor.send(200, "application/json", json);
   });
   // Comprobaciones de "¿hay internet?" de Android, iPhone y Windows: redirigir para que salte la página
@@ -1260,7 +1268,7 @@ void setup() {
 
   dma_display = new MatrixPanel_I2S_DMA(mxconfig);
   dma_display->begin();
-  dma_display->setBrightness8(BRILLO);
+  dma_display->setBrightness8(brillo);
   dma_display->clearScreen();
 
   panel  = new VirtualMatrixPanel(*dma_display, NUM_ROWS, NUM_COLS,
@@ -1322,7 +1330,7 @@ void loop() {
 
   if (videoActivo) {
     if (millis() - ultimoFrameVideo < 2500) {     // el lienzo ya tiene el último fotograma
-      dma_display->setBrightness8(BRILLO);
+      dma_display->setBrightness8(brillo);
       volcarAlPanel();
       atenderRed();
       return;
@@ -1332,7 +1340,7 @@ void loop() {
   }
 
   if (mostrandoMensaje) {
-    dma_display->setBrightness8(BRILLO);
+    dma_display->setBrightness8(brillo);
     pantallaMensaje();
     if (!mostrandoMensaje) inicioEscena = millis();   // al acabar, el pase empieza de nuevo
     moverNieve();
@@ -1361,10 +1369,10 @@ void loop() {
 
   // Fundido suave entre pases (en pantalla fija solo al elegirla)
   uint32_t d = DURACION[escena];
-  int b = BRILLO;
+  int b = brillo;
   bool fundir = escenaFija < 0 || fundirEntrada;
-  if (fundir && t < 600)                      b = BRILLO * t / 600;
-  else if (escenaFija < 0 && t > d - 600)     b = BRILLO * (d - t) / 600;
+  if (fundir && t < 600)                      b = brillo * t / 600;
+  else if (escenaFija < 0 && t > d - 600)     b = brillo * (d - t) / 600;
   dma_display->setBrightness8(max(1, b));
 
   switch (escena) {
