@@ -23,6 +23,10 @@
                                            // CHAIN_BOTTOM_RIGHT_UP (y variantes _ZZ)
 #define ROTAR_180   true    // true si el panel está montado boca abajo
 #define BRILLO      70      // 0-255. Bajo = menos consumo y menos calor
+// Ajustes de señal: si salen filas apagadas o píxeles movidos, prueba otros valores (uno cada vez)
+#define LAT_BLANKING 4      // 1-4: más alto = filas más limpias (quita líneas oscuras y fantasmas)
+#define CLK_FASE     false  // prueba true si ves píxeles desplazados o columnas raras
+#define VELOCIDAD_RELOJ HUB75_I2S_CFG::HZ_10M   // si persiste, baja a HUB75_I2S_CFG::HZ_8M
 
 const char *MENSAJE = "FELIZ NAVIDAD, ASPE!  ";
 const char *NOMBRE  = "ASPE";
@@ -1249,7 +1253,9 @@ void setup() {
   // mxconfig.gpio.r2 = 14; mxconfig.gpio.g2 = 12; mxconfig.gpio.b2 = 13;
   // mxconfig.gpio.a = 23; mxconfig.gpio.b = 19; mxconfig.gpio.c = 5; mxconfig.gpio.d = 17;
   // mxconfig.gpio.lat = 4; mxconfig.gpio.oe = 15; mxconfig.gpio.clk = 16;
-  mxconfig.clkphase = false;        // si ves píxeles desplazados, prueba true
+  mxconfig.clkphase = CLK_FASE;
+  mxconfig.latch_blanking = LAT_BLANKING;
+  mxconfig.i2sspeed = VELOCIDAD_RELOJ;
 
   dma_display = new MatrixPanel_I2S_DMA(mxconfig);
   dma_display->begin();
