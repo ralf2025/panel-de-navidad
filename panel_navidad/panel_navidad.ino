@@ -1300,22 +1300,15 @@ void setup() {
 GFXcanvas16 *lienzoModulo = nullptr;
 
 void patronPrueba() {
-  const uint16_t col[6] = { rgb(200, 0, 0), rgb(0, 170, 0), rgb(0, 60, 220),
-                            rgb(200, 170, 0), rgb(0, 170, 170), rgb(180, 0, 180) };
-  if (!lienzoModulo) lienzoModulo = new GFXcanvas16(PANEL_RES_X, PANEL_RES_Y);
+  // Cada panel entero de un color distinto. Cada 3 s los colores rotan, así cada panel
+  // pasa por rojo, verde, azul y blanco (comprueba los tres canales de color de cada uno).
+  const uint16_t col[4] = { rgb(255, 0, 0), rgb(0, 255, 0), rgb(0, 0, 255), rgb(255, 255, 255) };
+  int paso = (millis() / 3000) % 4;
   for (int i = 0; i < PANEL_CHAIN; i++) {
-    lienzoModulo->fillScreen(col[i % 6]);
-    lienzoModulo->drawRect(0, 0, PANEL_RES_X, PANEL_RES_Y, rgb(255, 255, 255));
-    lienzoModulo->setTextSize(3);
-    lienzoModulo->setTextColor(rgb(255, 255, 255));
-    lienzoModulo->setCursor((PANEL_RES_X - 18) / 2, (PANEL_RES_Y - 24) / 2 + 1);
-    lienzoModulo->print(i + 1);
-    uint16_t *buf = lienzoModulo->getBuffer();
+    uint16_t c = col[(i + paso) % 4];
     for (int y = 0; y < PANEL_RES_Y; y++)
-      for (int x = 0; x < PANEL_RES_X; x++) {
-        int px = ROTAR_180 ? PANEL_RES_X - 1 - x : x, py = ROTAR_180 ? PANEL_RES_Y - 1 - y : y;
-        dma_display->drawPixel(i * PANEL_RES_X + px, py, buf[y * PANEL_RES_X + x]);
-      }
+      for (int x = 0; x < PANEL_RES_X; x++)
+        dma_display->drawPixel(i * PANEL_RES_X + x, y, c);
   }
 }
 
