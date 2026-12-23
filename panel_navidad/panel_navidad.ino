@@ -24,9 +24,10 @@
 #define ROTAR_180   true    // true si el panel está montado boca abajo
 #define BRILLO      70      // 0-255. Bajo = menos consumo y menos calor
 // Ajustes de señal: si salen filas apagadas o píxeles movidos, prueba otros valores (uno cada vez)
+#define MODO_PRUEBA  true   // true = patrón de prueba de filas (diagnóstico); false = escenas normales
 #define LAT_BLANKING 4      // 1-4: más alto = filas más limpias (quita líneas oscuras y fantasmas)
-#define CLK_FASE     false  // prueba true si ves píxeles desplazados o columnas raras
-#define VELOCIDAD_RELOJ HUB75_I2S_CFG::HZ_10M   // si persiste, baja a HUB75_I2S_CFG::HZ_8M
+#define CLK_FASE     true   // prueba false si ves píxeles desplazados o columnas raras
+#define VELOCIDAD_RELOJ HUB75_I2S_CFG::HZ_8M    // 8 MHz: la más lenta y segura
 
 const char *MENSAJE = "FELIZ NAVIDAD, ASPE!  ";
 const char *NOMBRE  = "ASPE";
@@ -1286,8 +1287,29 @@ void setup() {
   inicioEscena = millis();
 }
 
+void patronPrueba() {
+  // Una línea blanca baja fila a fila (0,6 s por fila) y su número sale en la esquina.
+  // Si en alguna fila la línea desaparece, sale doble o salta, esa fila (o su dirección) falla.
+  int fila = (millis() / 600) % H;
+  lienzo->fillScreen(0);
+  lienzo->drawFastHLine(0, fila, W, rgb(255, 255, 255));
+  char num[8];
+  snprintf(num, sizeof(num), "%d", fila);
+  lienzo->setTextSize(1);
+  lienzo->setTextColor(rgb(255, 200, 0));
+  lienzo->setCursor(fila < 12 ? 2 : 2, fila < 12 ? 50 : 2);
+  lienzo->print(num);
+}
+
 void loop() {
   atenderRed();
+  if (MODO_PRUEBA) {
+    dma_display->setBrightness8(40);
+    patronPrueba();
+    volcarAlPanel();
+    esperarAtendiendo(50);
+    return;
+  }
 
   if (videoActivo) {
     if (millis() - ultimoFrameVideo < 2500) {     // el lienzo ya tiene el último fotograma
