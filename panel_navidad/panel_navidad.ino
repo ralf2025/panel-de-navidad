@@ -24,9 +24,9 @@
 #define ROTAR_180   true    // true si el panel está montado boca abajo
 #define BRILLO      70      // 0-255. Bajo = menos consumo y menos calor
 // Ajustes de señal: si salen filas apagadas o píxeles movidos, prueba otros valores (uno cada vez)
-#define MODO_PRUEBA  true   // true = patrón de prueba de filas (diagnóstico); false = escenas normales
+#define MODO_PRUEBA  false  // true = patrón de prueba de filas (diagnóstico); false = escenas normales
 #define LAT_BLANKING 4      // 1-4: más alto = filas más limpias (quita líneas oscuras y fantasmas)
-#define CLK_FASE     true   // prueba false si ves píxeles desplazados o columnas raras
+#define CLK_FASE     false  // prueba true si ves píxeles desplazados o columnas raras
 #define VELOCIDAD_RELOJ HUB75_I2S_CFG::HZ_8M    // 8 MHz: la más lenta y segura
 
 const char *MENSAJE = "FELIZ NAVIDAD, ASPE!  ";
