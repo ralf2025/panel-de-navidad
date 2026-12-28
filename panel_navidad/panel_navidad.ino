@@ -14,14 +14,15 @@
 #include <esp_task_wdt.h>
 
 // ---------- AJUSTES DEL PANEL ----------
-#define PANEL_RES_X 64      // ancho de cada módulo
-#define PANEL_RES_Y 32      // alto de cada módulo
-#define NUM_ROWS    2       // módulos en vertical
-#define NUM_COLS    3       // módulos en horizontal
+#define PANEL_RES_X 128     // ancho del panel (P2.5 128x64)
+#define PANEL_RES_Y 64      // alto del panel
+#define PIN_E       18      // línea E (pin 8 del HUB75), necesaria en paneles de 64 de alto; -1 si no se usa
+#define NUM_ROWS    1       // módulos en vertical
+#define NUM_COLS    1       // módulos en horizontal
 #define CHAIN_TYPE  CHAIN_TOP_RIGHT_DOWN   // prueba otras si la imagen sale descolocada:
                                            // CHAIN_TOP_LEFT_DOWN, CHAIN_BOTTOM_LEFT_UP,
                                            // CHAIN_BOTTOM_RIGHT_UP (y variantes _ZZ)
-#define ROTAR_180   true    // true si el panel está montado boca abajo
+#define ROTAR_180   false   // true si el panel está montado boca abajo
 #define BRILLO      40      // brillo inicial 0-255 (se cambia desde el móvil). Bajo = menos consumo
 // Ajustes de señal: si salen filas apagadas o píxeles movidos, prueba otros valores (uno cada vez)
 #define MODO_PRUEBA  false  // true = patrón de prueba de filas (diagnóstico); false = escenas normales
@@ -44,6 +45,7 @@ struct Cohete { float x, y, vy, objetivo; uint8_t tipo; bool activo; };
 
 const int W = PANEL_RES_X * NUM_COLS;
 const int H = PANEL_RES_Y * NUM_ROWS;
+const bool ESTRECHO = W < 160;          // panel de 128: escenas en versión compacta
 
 MatrixPanel_I2S_DMA *dma_display = nullptr;
 VirtualMatrixPanel  *panel = nullptr;
@@ -171,9 +173,9 @@ void dibujarTexto() {
 
   if (H >= 64) {
     // Nombre grande, centrado a la derecha del árbol, con colores y un pequeño bote
-    int tam = 3;                                 // 18 x 24 px por letra
+    int zona0 = arbolAncho() + (ESTRECHO ? 4 : 20);
+    int tam = (W - zona0 - 4 >= (int)strlen(NOMBRE) * 18) ? 3 : 2;   // 18x24 o 12x16 px por letra
     int ancho = strlen(NOMBRE) * 6 * tam;
-    int zona0 = arbolAncho() + 20;
     int cx = zona0 + (W - zona0 - ancho) / 2;
     int bote = (int)(3 * sin(frame * 0.12));
     int y = H - 24 - 6 + bote;
@@ -282,6 +284,10 @@ const int CHIMENEAS[][2] = { {27, 0}, {75, 0}, {143, 0} };   // x de cada chimen
 
 const uint16_t CIELO = 0x0003;     // azul noche muy oscuro
 
+// Pueblo: {x, ancho, alto} de cada casa y {x, alto} de cada pino (se ajusta al ancho del panel en setup)
+int CASAS[3][3] = { {8, 26, 14}, {62, 20, 11}, {120, 30, 16} };
+int PINOS[3][2] = { {48, 20}, {100, 16}, {166, 22} };
+
 void dibujarCasa(int x, int w, int h, uint16_t pared) {
   int y0 = H - 3, top = y0 - h;
   lienzo->fillRect(x, top, w, h, pared);
@@ -308,9 +314,9 @@ void moverHumo() {
     Humo &h = humo[i];
     if (h.vida == 0) {
       int c = random(3);
-      int xs[] = { 8 + 26 - 6, 62 + 20 - 6, 120 + 30 - 6 };
-      int ws[] = { 26, 20, 30 };
-      int hs[] = { 14, 11, 16 };
+      int xs[] = { CASAS[0][0] + CASAS[0][1] - 6, CASAS[1][0] + CASAS[1][1] - 6, CASAS[2][0] + CASAS[2][1] - 6 };
+      int ws[] = { CASAS[0][1], CASAS[1][1], CASAS[2][1] };
+      int hs[] = { CASAS[0][2], CASAS[1][2], CASAS[2][2] };
       h.x = xs[c];
       h.y = (H - 3 - hs[c]) - ws[c] / 2 + 1;
       h.vida = random(30, 70);
@@ -333,12 +339,9 @@ void escenaPapaNoel(uint32_t t) {
   lienzo->fillCircle(W - 20, 12, 7, rgb(255, 240, 180));      // luna creciente
   lienzo->fillCircle(W - 17, 10, 6, CIELO);
 
-  dibujarCasa(8, 26, 14, rgb(150, 80, 40));
-  dibujarPino(48, 20);
-  dibujarCasa(62, 20, 11, rgb(70, 70, 130));
-  dibujarPino(100, 16);
-  dibujarCasa(120, 30, 16, rgb(140, 40, 40));
-  dibujarPino(166, 22);
+  const uint16_t paredes[3] = { rgb(150, 80, 40), rgb(70, 70, 130), rgb(140, 40, 40) };
+  for (int i = 0; i < 3; i++) dibujarCasa(CASAS[i][0], CASAS[i][1], CASAS[i][2], paredes[i]);
+  for (int i = 0; i < 3; i++) dibujarPino(PINOS[i][0], PINOS[i][1]);
   moverHumo();
 
   // Trineo cruzando el cielo
@@ -405,13 +408,14 @@ void dibujarMunieco(int cx, uint32_t t) {
 void escenaMunieco(uint32_t t) {
   lienzo->fillScreen(0);
   dibujarGuirnalda();
-  dibujarMunieco(30, t);
+  dibujarMunieco(ESTRECHO ? 19 : 30, t);
 
   const char *lineas[] = { "FELICES", "FIESTAS" };
   int ys[] = { 16, 38 };
   lienzo->setTextSize(2);
   for (int k = 0; k < 2; k++) {
-    int x0 = 60 + (W - 60 - (int)strlen(lineas[k]) * 12) / 2;
+    int xt = ESTRECHO ? 40 : 60;
+    int x0 = xt + (W - xt - (int)strlen(lineas[k]) * 12) / 2;
     for (int i = 0; lineas[k][i]; i++) {
       bool rojo = ((i + k + t / 500) % 2) == 0;
       lienzo->setTextColor(rojo ? rgb(220, 0, 0) : rgb(0, 180, 40));
@@ -420,17 +424,19 @@ void escenaMunieco(uint32_t t) {
     }
   }
   for (int i = 0; i < 3; i++)                                  // destellos
-    lienzo->drawPixel(random(64, W), random(10, 56), rgb(255, 255, 200));
+    lienzo->drawPixel(random(ESTRECHO ? 42 : 64, W), random(10, 56), rgb(255, 255, 200));
 }
 
 
 // ================== ESCENA 4: CHIMENEA ==================
-const int FX0 = 72, FY0 = 36, FW = 48, FH = 25;     // hueco del fuego
+const int FY0 = 36, FW = 48, FH = 25;     // hueco del fuego
+int FX0 = 72, CHX = 60;                    // x del fuego y de la chimenea (se ajustan en setup)
 uint8_t calor[FH + 2][FW];
 
 struct CopoVentana { float x, y, v; };
 CopoVentana copoVentana[14];
-const int VX0 = 10, VY0 = 12, VW = 34, VH = 30;     // ventana
+const int VY0 = 12, VH = 30;                // ventana
+int VX0 = 10, VW = 34;
 
 uint16_t colorFuego(uint8_t v) {
   if (v < 40)  return rgb(v * 3, 0, 0);
@@ -493,14 +499,14 @@ void escenaChimenea(uint32_t t) {
   lienzo->drawFastHLine(VX0, VY0 + VH / 2, VW, rgb(110, 60, 25));
 
   // Chimenea de ladrillo
-  lienzo->fillRect(60, 16, 72, H - 19, rgb(95, 30, 18));
+  lienzo->fillRect(CHX, 16, 72, H - 19, rgb(95, 30, 18));
   for (int y = 16; y < H - 3; y += 4) {
-    lienzo->drawFastHLine(60, y, 72, rgb(50, 16, 8));
+    lienzo->drawFastHLine(CHX, y, 72, rgb(50, 16, 8));
     int desfase = ((y / 4) % 2) * 4;
-    for (int x = 60 + desfase; x < 132; x += 8) lienzo->drawFastVLine(x, y, 4, rgb(50, 16, 8));
+    for (int x = CHX + desfase; x < CHX + 72; x += 8) lienzo->drawFastVLine(x, y, 4, rgb(50, 16, 8));
   }
-  lienzo->fillRect(56, 12, 80, 4, rgb(100, 55, 20));      // repisa
-  lienzo->drawFastHLine(56, 12, 80, rgb(150, 90, 40));
+  lienzo->fillRect(CHX - 4, 12, 80, 4, rgb(100, 55, 20));      // repisa
+  lienzo->drawFastHLine(CHX - 4, 12, 80, rgb(150, 90, 40));
 
   // Hueco y fuego
   lienzo->fillRect(FX0 - 3, FY0 - 3, FW + 6, H - FY0, rgb(60, 20, 10));
@@ -516,10 +522,10 @@ void escenaChimenea(uint32_t t) {
 
   // Calcetines con el nombre
   for (int i = 0; NOMBRE[i] && i < 4; i++)
-    dibujarCalcetin(64 + i * 17, NOMBRE[i], i % 2 == 0);
+    dibujarCalcetin(CHX + 4 + i * 17, NOMBRE[i], i % 2 == 0);
 
   // Velas en la repisa
-  int velas[] = { 60, 130 };
+  int velas[] = { CHX, CHX + 70 };
   for (int k = 0; k < 2; k++) {
     lienzo->fillRect(velas[k], 7, 2, 5, rgb(240, 240, 230));
     lienzo->drawPixel(velas[k], 5 + random(0, 2), rgb(255, 200, 0));
@@ -527,9 +533,10 @@ void escenaChimenea(uint32_t t) {
   }
 
   // Abeto con luces a la derecha
-  dibujarPino(166, 44);
+  int pinoX = ESTRECHO ? W - 9 : 166, pinoH = ESTRECHO ? 30 : 44;
+  dibujarPino(pinoX, pinoH);
   for (int i = 0; i < 9; i++) {
-    int ly = H - 8 - i * 4, lx = 166 + ((i % 2) ? -1 : 1) * (2 + (H - 3 - ly) / 6 * 0 + i % 3 * 3);
+    int ly = H - 8 - i * (pinoH / 11), lx = pinoX + ((i % 2) ? -1 : 1) * (2 + i % 3 * 2);
     if (((i + frame / 8) % 3) != 0) lienzo->drawPixel(lx, ly, PALETA[i % 5]);
   }
   lienzo->fillRect(0, H - 3, W, 3, rgb(70, 40, 20));      // suelo de madera
@@ -970,8 +977,8 @@ void subidaFoto() {
   }
 }
 
-// Vídeo en directo: cada fotograma llega en RGB332, a 192x64 (12 KB) o en calidad ligera a 96x32 (3 KB)
-uint8_t frameBuf[192 * 64];
+// Vídeo en directo: cada fotograma llega en RGB332, a tamaño completo (W x H) o en calidad ligera (W/2 x H/2)
+uint8_t frameBuf[PANEL_RES_X * NUM_COLS * PANEL_RES_Y * NUM_ROWS];
 
 uint16_t de332(uint8_t b) {
   uint8_t r = (b >> 5) & 7, g = (b >> 2) & 7, bl = b & 3;
@@ -1040,7 +1047,7 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 <h1 style="font-size:18px">Fotos y videos</h1>
 <div class="fv"><button id="bfoto">&#128247; Foto</button><button id="bvid">&#127916; Video o GIF</button></div>
 <label class="ent"><input type="checkbox" id="entera"> Verla entera (sin recortar)</label>
-<canvas id="prev" width="192" height="64"></canvas>
+<canvas id="prev" width="__W__" height="__H__"></canvas>
 <div id="edit" hidden><div class="ayuda">Arrastra la imagen para elegir qu&eacute; parte se ve. Pellizca o usa la barra para el zoom.</div>
 <div class="zm">&#128269;<input type="range" id="zoom" min="50" max="400" value="100"><button id="centrar">Centrar</button></div>
 <button id="envfoto">ENVIAR FOTO AL PANEL</button></div>
@@ -1076,13 +1083,13 @@ b.onclick=()=>fetch('/escena?n='+n).then(()=>{marcar(n);aviso(n<0?'Pasan todas e
 const br=document.getElementById('brillo'),bv=document.getElementById('bv');let tb=null;
 br.oninput=()=>{bv.textContent=br.value;clearTimeout(tb);tb=setTimeout(()=>fetch('/brillo?v='+br.value),150)};
 fetch('/estado').then(r=>r.json()).then(e=>{marcar(e.escena);if(e.brillo){br.value=e.brillo;bv.textContent=e.brillo}}).catch(()=>{});
-const cv=document.createElement('canvas');cv.width=192;cv.height=64;const cx=cv.getContext('2d',{willReadFrequently:true});
+const PW=__W__,PH=__H__,PN=PW*PH;const cv=document.createElement('canvas');cv.width=PW;cv.height=PH;const cx=cv.getContext('2d',{willReadFrequently:true});
 const prev=document.getElementById('prev').getContext('2d'),entera=document.getElementById('entera'),parar=document.getElementById('parar');
 const GA=new Uint8Array(256).map((_,i)=>Math.round(255*Math.pow(i/255,1.8)));
 let zoom=1,ox=0,oy=0,fuente=null;
-function pintar(src,sw,sh){cx.fillStyle='#000';cx.fillRect(0,0,192,64);
-const r=(entera.checked?Math.min(192/sw,64/sh):Math.max(192/sw,64/sh))*zoom,w=sw*r,h=sh*r;
-cx.drawImage(src,(192-w)/2+ox,(64-h)/2+oy,w,h);prev.drawImage(cv,0,0)}
+function pintar(src,sw,sh){cx.fillStyle='#000';cx.fillRect(0,0,PW,PH);
+const r=(entera.checked?Math.min(PW/sw,PH/sh):Math.max(PW/sw,PH/sh))*zoom,w=sw*r,h=sh*r;
+cx.drawImage(src,(PW-w)/2+ox,(PH-h)/2+oy,w,h);prev.drawImage(cv,0,0)}
 function redibujar(){if(fuente&&!enviando)pintar(fuente,fuente.naturalWidth,fuente.naturalHeight)}
 const zr=document.getElementById('zoom'),pv=document.getElementById('prev'),ed=document.getElementById('edit');
 function reset(){zoom=1;ox=0;oy=0;zr.value=100;redibujar()}
@@ -1090,20 +1097,20 @@ zr.oninput=()=>{zoom=zr.value/100;redibujar()};document.getElementById('centrar'
 entera.addEventListener('change',redibujar);
 const ptrs=new Map();let pinch=0;
 pv.addEventListener('pointerdown',e=>{pv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY})});
-pv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;const a=ptrs.get(e.pointerId),k=192/pv.clientWidth;
+pv.addEventListener('pointermove',e=>{if(!ptrs.has(e.pointerId))return;const a=ptrs.get(e.pointerId),k=PW/pv.clientWidth;
 if(ptrs.size==1){ox+=(e.clientX-a.x)*k;oy+=(e.clientY-a.y)*k}
 ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
 if(ptrs.size==2){const [p1,p2]=[...ptrs.values()],d=Math.hypot(p1.x-p2.x,p1.y-p2.y);
 if(pinch)zoom=Math.min(4,Math.max(0.5,zoom*d/pinch));pinch=d;zr.value=Math.round(zoom*100)}redibujar()});
 const fin=e=>{ptrs.delete(e.pointerId);pinch=0};pv.addEventListener('pointerup',fin);pv.addEventListener('pointercancel',fin);
-function a565(){const d=cx.getImageData(0,0,192,64).data,o=new Uint16Array(12288);
+function a565(){const d=cx.getImageData(0,0,PW,PH).data,o=new Uint16Array(PN);
 for(let i=0,j=0;i<d.length;i+=4,j++){const r=GA[d[i]],g=GA[d[i+1]],b=GA[d[i+2]];o[j]=((r&248)<<8)|((g&252)<<3)|(b>>3)}return o.buffer}
-function a332(){const d=cx.getImageData(0,0,192,64).data,o=new Uint8Array(12288);
+function a332(){const d=cx.getImageData(0,0,PW,PH).data,o=new Uint8Array(PN);
 for(let i=0,j=0;i<d.length;i+=4,j++){o[j]=(GA[d[i]]&224)|((GA[d[i+1]]&224)>>3)|(GA[d[i+2]]>>6)}return o.buffer}
 function subir(url,buf,ms){const f=new FormData();f.append('f',new Blob([buf]),'f.bin');const c=new AbortController();
 const t=setTimeout(()=>c.abort(),ms||15000);return fetch(url,{method:'POST',body:f,signal:c.signal}).finally(()=>clearTimeout(t))}
-const cvL=document.createElement('canvas');cvL.width=96;cvL.height=32;const cxL=cvL.getContext('2d',{willReadFrequently:true});
-function a332L(){cxL.drawImage(cv,0,0,96,32);const d=cxL.getImageData(0,0,96,32).data,o=new Uint8Array(3072);
+const cvL=document.createElement('canvas');cvL.width=PW/2;cvL.height=PH/2;const cxL=cvL.getContext('2d',{willReadFrequently:true});
+function a332L(){cxL.drawImage(cv,0,0,PW/2,PH/2);const d=cxL.getImageData(0,0,PW/2,PH/2).data,o=new Uint8Array(PN/4);
 for(let i=0,j=0;i<d.length;i+=4,j++){o[j]=(GA[d[i]]&224)|((GA[d[i+1]]&224)>>3)|(GA[d[i+2]]>>6)}return o.buffer}
 const ffoto=document.getElementById('ffoto'),fvid=document.getElementById('fvid');let enviando=false;
 document.getElementById('bfoto').onclick=()=>ffoto.click();document.getElementById('bvid').onclick=()=>fvid.click();
@@ -1191,7 +1198,12 @@ void configurarWeb() {
   WiFi.setTxPower(WIFI_POWER_19_5dBm);          // potencia máxima
   dns.start(53, "*", WiFi.softAPIP());          // portal cautivo: la web se abre sola en el móvil
 
-  servidor.on("/", []() { servidor.send_P(200, "text/html", PAGINA); });
+  servidor.on("/", []() {
+    String pag = FPSTR(PAGINA);                  // el tamaño del panel se inyecta en la página
+    pag.replace("__W__", String(W));
+    pag.replace("__H__", String(H));
+    servidor.send(200, "text/html", pag);
+  });
   servidor.on("/msg", []() {
     mostrarMensaje(servidor.arg("t"), servidor.arg("c").toInt(), servidor.arg("i").toInt());
     servidor.send(200, "text/plain", "ok");
@@ -1262,6 +1274,7 @@ void setup() {
   // mxconfig.gpio.r2 = 14; mxconfig.gpio.g2 = 12; mxconfig.gpio.b2 = 13;
   // mxconfig.gpio.a = 23; mxconfig.gpio.b = 19; mxconfig.gpio.c = 5; mxconfig.gpio.d = 17;
   // mxconfig.gpio.lat = 4; mxconfig.gpio.oe = 15; mxconfig.gpio.clk = 16;
+  mxconfig.gpio.e = PIN_E;
   mxconfig.clkphase = CLK_FASE;
   mxconfig.latch_blanking = LAT_BLANKING;
   mxconfig.i2sspeed = VELOCIDAD_RELOJ;
@@ -1274,6 +1287,14 @@ void setup() {
   panel  = new VirtualMatrixPanel(*dma_display, NUM_ROWS, NUM_COLS,
                                   PANEL_RES_X, PANEL_RES_Y, CHAIN_TYPE);
   lienzo = new GFXcanvas16(W, H);
+  if (ESTRECHO) {                                 // disposición compacta para paneles de 128
+    int casas[3][3] = { {4, 24, 14}, {50, 20, 11}, {92, 30, 16} };
+    int pinos[3][2] = { {38, 16}, {78, 14}, {200, 0} };
+    memcpy(CASAS, casas, sizeof(casas));
+    memcpy(PINOS, pinos, sizeof(pinos));
+    CHX = 34; FX0 = CHX + 12;
+    VX0 = 3; VW = 26;
+  }
 
   randomSeed(esp_random());
   for (int i = 0; i < N_COPOS; i++) {
@@ -1300,27 +1321,15 @@ void setup() {
 GFXcanvas16 *lienzoModulo = nullptr;
 
 void patronPrueba() {
-  // Cada panel con su número de cadena (1 = el conectado al ESP32) sobre un color.
-  // Cada 3 s los colores rotan: cada panel pasa por rojo, verde, azul y blanco.
-  const uint16_t col[4] = { rgb(255, 0, 0), rgb(0, 255, 0), rgb(0, 0, 255), rgb(255, 255, 255) };
-  int paso = (millis() / 3000) % 4;
-  if (!lienzoModulo) lienzoModulo = new GFXcanvas16(PANEL_RES_X, PANEL_RES_Y);
-  for (int i = 0; i < PANEL_CHAIN; i++) {
-    int k = (i + paso) % 4;
-    uint16_t tinta = (k == 3) ? 0 : rgb(255, 255, 255);      // número negro sobre blanco
-    lienzoModulo->fillScreen(col[k]);
-    lienzoModulo->drawRect(0, 0, PANEL_RES_X, PANEL_RES_Y, tinta);
-    lienzoModulo->setTextSize(3);
-    lienzoModulo->setTextColor(tinta);
-    lienzoModulo->setCursor((PANEL_RES_X - 18) / 2, (PANEL_RES_Y - 24) / 2 + 1);
-    lienzoModulo->print(i + 1);
-    uint16_t *buf = lienzoModulo->getBuffer();
+  // Test de color: TODOS los LED encendidos del mismo color. Cambia cada 3 s:
+  // rojo, verde, azul, blanco, amarillo, cian, magenta.
+  const uint16_t col[7] = { rgb(255, 0, 0), rgb(0, 255, 0), rgb(0, 0, 255), rgb(255, 255, 255),
+                            rgb(255, 255, 0), rgb(0, 255, 255), rgb(255, 0, 255) };
+  uint16_t c = col[(millis() / 3000) % 7];
+  for (int i = 0; i < PANEL_CHAIN; i++)
     for (int y = 0; y < PANEL_RES_Y; y++)
-      for (int x = 0; x < PANEL_RES_X; x++) {
-        int px = ROTAR_180 ? PANEL_RES_X - 1 - x : x, py = ROTAR_180 ? PANEL_RES_Y - 1 - y : y;
-        dma_display->drawPixel(i * PANEL_RES_X + px, py, buf[y * PANEL_RES_X + x]);
-      }
-  }
+      for (int x = 0; x < PANEL_RES_X; x++)
+        dma_display->drawPixel(i * PANEL_RES_X + x, y, c);
 }
 
 void loop() {

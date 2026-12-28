@@ -2,7 +2,14 @@
 
 Escenas navideñas para un panel LED HUB75 de 3×2 módulos P5 64×32 (192×64 píxeles) movido por un ESP32.
 
-## Hardware
+## Hardware (actual)
+- Un panel P2.5 128×64 (CX-P2.5-128X64-1515-32S, barrido 1/32) con línea E en el GPIO 18.
+- ESP32 DevKit V1 (ESP-WROOM-32, USB CP2102 en COM6) sobre adaptador MRD068A.
+- Escenas en versión compacta para 128 de ancho (`ESTRECHO`); con el montaje antiguo de 6 paneles P5 basta con volver a `PANEL_RES_X 64`, `PANEL_RES_Y 32`, `NUM_COLS 3`, `NUM_ROWS 2`, `ROTAR_180 true`.
+
+![Escenas 128x64](docs/escenas128.png)
+
+## Hardware (montaje original)
 - 6 módulos P5 (2121) 64×32, 1/16 scan, montados 3 de ancho × 2 de alto (cadena `CHAIN_TOP_RIGHT_DOWN`, imagen girada 180°).
 - ESP32-WROOM-32 (USB CH340, COM5) con los pines por defecto de la librería.
 - Alimentación 5 V.
