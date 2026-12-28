@@ -23,7 +23,8 @@
                                            // CHAIN_TOP_LEFT_DOWN, CHAIN_BOTTOM_LEFT_UP,
                                            // CHAIN_BOTTOM_RIGHT_UP (y variantes _ZZ)
 #define ROTAR_180   false   // true si el panel está montado boca abajo
-#define BRILLO      40      // brillo inicial 0-255 (se cambia desde el móvil). Bajo = menos consumo
+#define BRILLO      40      // brillo inicial 0-255 (se cambia desde el móvil)
+#define BRILLO_MAX  128     // tope del brillo: más alto, la fuente se queda corta y solo luce el rojo. Bajo = menos consumo
 // Ajustes de señal: si salen filas apagadas o píxeles movidos, prueba otros valores (uno cada vez)
 #define MODO_PRUEBA  false  // true = patrón de prueba de filas (diagnóstico); false = escenas normales
 #define LAT_BLANKING 4      // 1-4: más alto = filas más limpias (quita líneas oscuras y fantasmas)
@@ -1043,7 +1044,7 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 </style></head><body>
 <h1>Panel de Navidad</h1>
 <div class="pan" id="pan"></div>
-<div class="zm">&#128262;<input type="range" id="brillo" min="5" max="150" value="40"><span id="bv">40</span></div>
+<div class="zm">&#128262;<input type="range" id="brillo" min="5" max="128" value="40"><span id="bv">40</span></div>
 <h1 style="font-size:18px">Fotos y videos</h1>
 <div class="fv"><button id="bfoto">&#128247; Foto</button><button id="bvid">&#127916; Video o GIF</button></div>
 <label class="ent"><input type="checkbox" id="entera"> Verla entera (sin recortar)</label>
@@ -1212,7 +1213,7 @@ void configurarWeb() {
   servidor.on("/frame", HTTP_POST, []() { servidor.send(200, "text/plain", "ok"); }, subidaFrame);
   servidor.on("/frame_fin", []() { videoActivo = false; servidor.send(200, "text/plain", "ok"); });
   servidor.on("/brillo", []() {
-    brillo = constrain(servidor.arg("v").toInt(), 5, 255);
+    brillo = constrain(servidor.arg("v").toInt(), 5, BRILLO_MAX);
     servidor.send(200, "text/plain", "ok");
   });
   servidor.on("/escena", []() {
@@ -1321,15 +1322,21 @@ void setup() {
 GFXcanvas16 *lienzoModulo = nullptr;
 
 void patronPrueba() {
-  // Test de color: TODOS los LED encendidos del mismo color. Cambia cada 3 s:
-  // rojo, verde, azul, blanco, amarillo, cian, magenta.
-  const uint16_t col[7] = { rgb(255, 0, 0), rgb(0, 255, 0), rgb(0, 0, 255), rgb(255, 255, 255),
-                            rgb(255, 255, 0), rgb(0, 255, 255), rgb(255, 0, 255) };
-  uint16_t c = col[(millis() / 3000) % 7];
-  for (int i = 0; i < PANEL_CHAIN; i++)
-    for (int y = 0; y < PANEL_RES_Y; y++)
-      for (int x = 0; x < PANEL_RES_X; x++)
-        dma_display->drawPixel(i * PANEL_RES_X + x, y, c);
+  // Prueba de filas, cada 5 s:
+  //  1) 8 franjas horizontales (de arriba abajo): rojo, verde, azul, blanco, amarillo, cian, magenta, negro
+  //  2) cuatro cuadrantes: arriba-izq rojo, arriba-der verde, abajo-izq azul, abajo-der blanco
+  //  3) el árbol
+  const uint16_t col[8] = { rgb(255,0,0), rgb(0,255,0), rgb(0,0,255), rgb(255,255,255),
+                            rgb(255,255,0), rgb(0,255,255), rgb(255,0,255), rgb(0,0,0) };
+  int fase = (millis() / 5000) % 3;
+  if (fase == 2) { escenaArbol(); volcarAlPanel(); return; }
+  for (int y = 0; y < H; y++)
+    for (int x = 0; x < W; x++) {
+      uint16_t c;
+      if (fase == 0) c = col[min(y / (H / 8), 7)];
+      else c = y < H / 2 ? (x < W / 2 ? col[0] : col[1]) : (x < W / 2 ? col[2] : col[3]);
+      dma_display->drawPixel(x, y, c);
+    }
 }
 
 void loop() {
