@@ -1054,7 +1054,7 @@ h1{font-size:22px;margin:14px 0 8px;color:#ffd24d}
 <h1 style="font-size:18px">Fotos y videos</h1>
 <div class="fv"><button id="bfoto">&#128247; Foto</button><button id="bvid">&#127916; Video o GIF</button></div>
 <label class="ent"><input type="checkbox" id="entera"> Verla entera (sin recortar)</label>
-<canvas id="prev" width="__W__" height="__H__"></canvas>
+<canvas id="prev" width="192" height="64"></canvas>
 <div id="edit" hidden><div class="ayuda">Arrastra la imagen para elegir qu&eacute; parte se ve. Pellizca o usa la barra para el zoom.</div>
 <div class="zm">&#128269;<input type="range" id="zoom" min="50" max="400" value="100"><button id="centrar">Centrar</button></div>
 <button id="envfoto">ENVIAR FOTO AL PANEL</button></div>
@@ -1090,7 +1090,7 @@ b.onclick=()=>fetch('/escena?n='+n).then(()=>{marcar(n);aviso(n<0?'Pasan todas e
 const br=document.getElementById('brillo'),bv=document.getElementById('bv');let tb=null;
 br.oninput=()=>{bv.textContent=br.value;clearTimeout(tb);tb=setTimeout(()=>fetch('/brillo?v='+br.value),150)};
 fetch('/estado').then(r=>r.json()).then(e=>{marcar(e.escena);if(e.brillo){br.value=e.brillo;bv.textContent=e.brillo}}).catch(()=>{});
-const PW=__W__,PH=__H__,PN=PW*PH;const cv=document.createElement('canvas');cv.width=PW;cv.height=PH;const cx=cv.getContext('2d',{willReadFrequently:true});
+const PW=192,PH=64,PN=PW*PH;const cv=document.createElement('canvas');cv.width=PW;cv.height=PH;const cx=cv.getContext('2d',{willReadFrequently:true});
 const prev=document.getElementById('prev').getContext('2d'),entera=document.getElementById('entera'),parar=document.getElementById('parar');
 const GA=new Uint8Array(256).map((_,i)=>Math.round(255*Math.pow(i/255,1.8)));
 let zoom=1,ox=0,oy=0,fuente=null;
@@ -1206,10 +1206,9 @@ void configurarWeb() {
   dns.start(53, "*", WiFi.softAPIP());          // portal cautivo: la web se abre sola en el móvil
 
   servidor.on("/", []() {
-    String pag = FPSTR(PAGINA);                  // el tamaño del panel se inyecta en la página
-    pag.replace("__W__", String(W));
-    pag.replace("__H__", String(H));
-    servidor.send(200, "text/html", pag);
+    // La página va tal cual desde la flash (sin copiarla a RAM). Lleva fijo el tamaño
+    // de la zona de escenas (192x64): si cambias el montaje, cambia esos números en PAGINA.
+    servidor.send_P(200, "text/html", PAGINA);
   });
   servidor.on("/msg", []() {
     mostrarMensaje(servidor.arg("t"), servidor.arg("c").toInt(), servidor.arg("i").toInt());
@@ -1321,6 +1320,15 @@ void volcarAlPanel() {
 }
 
 void setup() {
+  Serial.begin(115200);
+  // Orden importante con 9 paneles: primero lienzos y WiFi, y al final la memoria del panel,
+  // que se adapta (menos bits de color) a lo que quede libre.
+  lienzo = new GFXcanvas16(W, H);
+  cartel = new GFXcanvas16(W, BANNER_H);
+  LittleFS.begin(true);          // la primera vez formatea la memoria
+  configurarWeb();
+  Serial.printf("WiFi lista. Memoria libre: %u bytes\n", ESP.getFreeHeap());
+
   HUB75_I2S_CFG mxconfig(PANEL_RES_X, PANEL_RES_Y, PANEL_CHAIN);
   // Si tu cableado no usa los pines por defecto, ajústalos aquí:
   // mxconfig.gpio.r1 = 25; mxconfig.gpio.g1 = 26; mxconfig.gpio.b1 = 27;
@@ -1331,20 +1339,17 @@ void setup() {
   mxconfig.clkphase = CLK_FASE;
   mxconfig.latch_blanking = LAT_BLANKING;
   mxconfig.i2sspeed = VELOCIDAD_RELOJ;
-  mxconfig.setPixelColorDepthBits(PROFUNDIDAD_COLOR);
-
-  dma_display = new MatrixPanel_I2S_DMA(mxconfig);
-  if (!dma_display->begin()) {                   // sin memoria suficiente: menos bits de color
-    delete dma_display;
-    mxconfig.setPixelColorDepthBits(4);
+  for (int bits = PROFUNDIDAD_COLOR; bits >= 3; bits--) {   // si no cabe, menos bits de color
+    mxconfig.setPixelColorDepthBits(bits);
     dma_display = new MatrixPanel_I2S_DMA(mxconfig);
-    dma_display->begin();
+    if (dma_display->begin()) { Serial.printf("Panel listo con %d bits de color\n", bits); break; }
+    delete dma_display;
+    dma_display = nullptr;
   }
+  if (!dma_display) { Serial.println("Sin memoria para los paneles"); while (true) { dns.processNextRequest(); servidor.handleClient(); delay(5); } }
   dma_display->setBrightness8(brillo);
   dma_display->clearScreen();
 
-  lienzo = new GFXcanvas16(W, H);
-  cartel = new GFXcanvas16(W, BANNER_H);
   cartel->cp437(true);
   for (int i = 0; i < N_COPOS_CARTEL; i++)
     coposCartel[i] = { (float)random(W), (float)random(BANNER_H - 4), random(10, 40) / 100.0f };
@@ -1368,9 +1373,8 @@ void setup() {
   for (int i = 0; i < 14; i++)
     copoVentana[i] = { (float)(VX0 + random(VW)), (float)(VY0 + random(VH)), random(15, 50) / 100.0f };
   lienzo->cp437(true);
-  LittleFS.begin(true);          // la primera vez formatea la memoria
   cargarFoto();
-  configurarWeb();
+  Serial.printf("Memoria libre al final: %u bytes\n", ESP.getFreeHeap());
   activarVigilante();
   prepararBolas();
   scrollX = W;
