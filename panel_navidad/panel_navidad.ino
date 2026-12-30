@@ -1,4 +1,4 @@
-// Escena navideña para panel HUB75 (módulos P5 64x32) con ESP32
+// Escena navideña para 9 paneles HUB75 P5 64x32 (montaje 3x3 = 192x96) con ESP32
 // Librerías (Arduino IDE > Gestor de librerías):
 //   - "ESP32 HUB75 LED MATRIX PANEL DMA Display" (mrcodetastic), versión 3.0.11
 //   - "Adafruit GFX Library"
@@ -6,7 +6,6 @@
 //        A=23 B=19 C=5 D=17 LAT=4 OE=15 CLK=16), que coinciden con tu cableado.
 
 #include <ESP32-HUB75-MatrixPanel-I2S-DMA.h>
-#include <ESP32-VirtualMatrixPanel-I2S-DMA.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
@@ -14,21 +13,19 @@
 #include <esp_task_wdt.h>
 
 // ---------- AJUSTES DEL PANEL ----------
-#define PANEL_RES_X 128     // ancho del panel (P2.5 128x64)
-#define PANEL_RES_Y 64      // alto del panel
-#define PIN_E       18      // línea E (pin 8 del HUB75), necesaria en paneles de 64 de alto; -1 si no se usa
-#define NUM_ROWS    1       // módulos en vertical
-#define NUM_COLS    1       // módulos en horizontal
-#define CHAIN_TYPE  CHAIN_TOP_RIGHT_DOWN   // prueba otras si la imagen sale descolocada:
-                                           // CHAIN_TOP_LEFT_DOWN, CHAIN_BOTTOM_LEFT_UP,
-                                           // CHAIN_BOTTOM_RIGHT_UP (y variantes _ZZ)
-#define ROTAR_180   false   // true si el panel está montado boca abajo
+#define PANEL_RES_X 64      // ancho de cada módulo (P5 64x32)
+#define PANEL_RES_Y 32      // alto de cada módulo
+#define PIN_E       18      // línea E (solo la usan paneles de 64 de alto)
+#define FILAS       3       // módulos en vertical
+#define COLUMNAS    3       // módulos en horizontal
+#define ROTAR_180   false   // true si todo el montaje está boca abajo
+#define PROFUNDIDAD_COLOR 6 // bits por color (8 = máximo); 6 ahorra memoria con 9 paneles
 #define BRILLO      40      // brillo inicial 0-255 (se cambia desde el móvil)
 #define BRILLO_MAX  128     // tope del brillo: más alto, la fuente se queda corta y solo luce el rojo. Bajo = menos consumo
 // Ajustes de señal: si salen filas apagadas o píxeles movidos, prueba otros valores (uno cada vez)
-#define MODO_PRUEBA  false  // true = patrón de prueba de filas (diagnóstico); false = escenas normales
+#define MODO_PRUEBA  false  // true = números 1-9 en cada panel para comprobar el orden; false = escenas normales
 #define LAT_BLANKING 4      // 1-4: más alto = filas más limpias (quita líneas oscuras y fantasmas)
-#define CLK_FASE     false  // prueba true si ves píxeles desplazados o columnas raras
+#define CLK_FASE     true   // prueba false si ves píxeles desplazados o columnas raras
 #define VELOCIDAD_RELOJ HUB75_I2S_CFG::HZ_8M    // 8 MHz: la más lenta y segura
 
 const char *MENSAJE = "FELIZ NAVIDAD, ASPE!  ";
@@ -39,18 +36,27 @@ const char *WIFI_NOMBRE = "Panel de Navidad";
 const char *WIFI_CLAVE  = "aspe2026";        // mínimo 8 caracteres
 // ---------------------------------------
 
-#define PANEL_CHAIN (NUM_ROWS * NUM_COLS)
+#define PANEL_CHAIN (FILAS * COLUMNAS)
+
+// Orden de la cadena, mirando el montaje de frente: número de cada panel en la cadena
+// (1 = el último, 9 = el conectado al ESP32), y filas montadas boca abajo.
+const uint8_t MAPA[FILAS][COLUMNAS] = { { 1, 2, 3 },
+                                        { 6, 5, 4 },
+                                        { 7, 8, 9 } };
+const bool FILA_GIRADA[FILAS] = { false, true, false };
 
 // Tipos usados como parámetros de funciones (deben ir aquí arriba por el preprocesador de Arduino)
 struct Cohete { float x, y, vy, objetivo; uint8_t tipo; bool activo; };
 
-const int W = PANEL_RES_X * NUM_COLS;
-const int H = PANEL_RES_Y * NUM_ROWS;
-const bool ESTRECHO = W < 160;          // panel de 128: escenas en versión compacta
+const int W = PANEL_RES_X * COLUMNAS;     // 192
+const int H_TOTAL = PANEL_RES_Y * FILAS;  // 96
+const int BANNER_H = PANEL_RES_Y;         // fila de arriba: cartel con nieve y texto
+const int H = H_TOTAL - BANNER_H;         // 64: zona de las escenas (filas 2 y 3)
+const bool ESTRECHO = W < 160;
 
 MatrixPanel_I2S_DMA *dma_display = nullptr;
-VirtualMatrixPanel  *panel = nullptr;
-GFXcanvas16         *lienzo = nullptr;
+GFXcanvas16         *lienzo = nullptr;    // escenas (192x64)
+GFXcanvas16         *cartel = nullptr;    // cartel de arriba (192x32)
 
 struct Copo { float x, y, vel; uint8_t luz; };
 const int N_COPOS = 80;
@@ -979,7 +985,7 @@ void subidaFoto() {
 }
 
 // Vídeo en directo: cada fotograma llega en RGB332, a tamaño completo (W x H) o en calidad ligera (W/2 x H/2)
-uint8_t frameBuf[PANEL_RES_X * NUM_COLS * PANEL_RES_Y * NUM_ROWS];
+uint8_t frameBuf[PANEL_RES_X * COLUMNAS * PANEL_RES_Y * (FILAS - 1)];   // zona de escenas (192x64)
 
 uint16_t de332(uint8_t b) {
   uint8_t r = (b >> 5) & 7, g = (b >> 2) & 7, bl = b & 3;
@@ -1260,12 +1266,58 @@ const uint32_t DURACION[NUM_ESCENAS] = { 20000, 14000, 15000, 16000, 16000, 1200
 int escena = 0;
 uint32_t inicioEscena = 0;
 
+// Pinta un píxel del montaje completo (192x96) en el panel físico que le toca
+void pixelMontaje(int x, int y, uint16_t c) {
+  if (ROTAR_180) { x = W - 1 - x; y = H_TOTAL - 1 - y; }
+  int f = y / PANEL_RES_Y, col = x / PANEL_RES_X;
+  int lx = x % PANEL_RES_X, ly = y % PANEL_RES_Y;
+  if (FILA_GIRADA[f]) { lx = PANEL_RES_X - 1 - lx; ly = PANEL_RES_Y - 1 - ly; }
+  dma_display->drawPixel((MAPA[f][col] - 1) * PANEL_RES_X + lx, ly, c);
+}
+
+// ---- Cartel de arriba: cielo con nieve, texto que pasa y guirnalda de luces ----
+const char *TEXTO_CARTEL = "FELIZ NAVIDAD ASPE  *  FELIZ 2027  *  ";
+struct CopoCartel { float x, y, vel; };
+const int N_COPOS_CARTEL = 30;
+CopoCartel coposCartel[N_COPOS_CARTEL];
+int16_t scrollCartel = 0;
+
+void dibujarCartel() {
+  cartel->fillScreen(0);
+  for (int y = 0; y < BANNER_H - 4; y++)                    // cielo nocturno degradado
+    cartel->drawFastHLine(0, y, W, rgb(0, 0, 10 + y / 2));
+  for (int i = 0; i < N_COPOS_CARTEL; i++) {               // nieve
+    CopoCartel &c = coposCartel[i];
+    c.y += c.vel;
+    if (c.y > BANNER_H - 4) { c.y = 0; c.x = random(W); }
+    cartel->drawPixel((int)c.x, (int)c.y, rgb(200, 200, 230));
+  }
+  int largo = strlen(TEXTO_CARTEL);                       // texto en colores, 12x16
+  cartel->setTextSize(2);
+  cartel->setTextWrap(false);
+  for (int k = 0; k < largo; k++) {
+    int x = scrollCartel + k * 12;
+    if (x < -12 || x > W) continue;
+    cartel->setTextColor(arcoiris((k * 18 + frame * 2) & 255));
+    cartel->setCursor(x, 6);
+    cartel->print(TEXTO_CARTEL[k]);
+  }
+  if (frame % 2 == 0) scrollCartel--;
+  if (scrollCartel < -largo * 12) scrollCartel = 0;
+  cartel->drawFastHLine(0, BANNER_H - 4, W, rgb(0, 70, 0));   // cable de la guirnalda
+  for (int x = 4, i = 0; x < W; x += 8, i++) {             // bombillas que parpadean
+    if (((frame / 12) + i) % 3 == 0) continue;
+    cartel->fillRect(x, BANNER_H - 3, 2, 2, PALETA[i % 5]);
+  }
+}
+
 void volcarAlPanel() {
-  uint16_t *buf = lienzo->getBuffer();
-  for (int y = 0; y < H; y++)
+  dibujarCartel();
+  uint16_t *arriba = cartel->getBuffer();
+  uint16_t *abajo = lienzo->getBuffer();
+  for (int y = 0; y < H_TOTAL; y++)
     for (int x = 0; x < W; x++)
-      if (ROTAR_180) panel->drawPixel(W - 1 - x, H - 1 - y, buf[y * W + x]);
-      else           panel->drawPixel(x, y, buf[y * W + x]);
+      pixelMontaje(x, y, y < BANNER_H ? arriba[y * W + x] : abajo[(y - BANNER_H) * W + x]);
 }
 
 void setup() {
@@ -1279,15 +1331,23 @@ void setup() {
   mxconfig.clkphase = CLK_FASE;
   mxconfig.latch_blanking = LAT_BLANKING;
   mxconfig.i2sspeed = VELOCIDAD_RELOJ;
+  mxconfig.setPixelColorDepthBits(PROFUNDIDAD_COLOR);
 
   dma_display = new MatrixPanel_I2S_DMA(mxconfig);
-  dma_display->begin();
+  if (!dma_display->begin()) {                   // sin memoria suficiente: menos bits de color
+    delete dma_display;
+    mxconfig.setPixelColorDepthBits(4);
+    dma_display = new MatrixPanel_I2S_DMA(mxconfig);
+    dma_display->begin();
+  }
   dma_display->setBrightness8(brillo);
   dma_display->clearScreen();
 
-  panel  = new VirtualMatrixPanel(*dma_display, NUM_ROWS, NUM_COLS,
-                                  PANEL_RES_X, PANEL_RES_Y, CHAIN_TYPE);
   lienzo = new GFXcanvas16(W, H);
+  cartel = new GFXcanvas16(W, BANNER_H);
+  cartel->cp437(true);
+  for (int i = 0; i < N_COPOS_CARTEL; i++)
+    coposCartel[i] = { (float)random(W), (float)random(BANNER_H - 4), random(10, 40) / 100.0f };
   if (ESTRECHO) {                                 // disposición compacta para paneles de 128
     int casas[3][3] = { {4, 24, 14}, {50, 20, 11}, {92, 30, 16} };
     int pinos[3][2] = { {38, 16}, {78, 14}, {200, 0} };
@@ -1322,21 +1382,27 @@ void setup() {
 GFXcanvas16 *lienzoModulo = nullptr;
 
 void patronPrueba() {
-  // Prueba de filas, cada 5 s:
-  //  1) 8 franjas horizontales (de arriba abajo): rojo, verde, azul, blanco, amarillo, cian, magenta, negro
-  //  2) cuatro cuadrantes: arriba-izq rojo, arriba-der verde, abajo-izq azul, abajo-der blanco
-  //  3) el árbol
-  const uint16_t col[8] = { rgb(255,0,0), rgb(0,255,0), rgb(0,0,255), rgb(255,255,255),
-                            rgb(255,255,0), rgb(0,255,255), rgb(255,0,255), rgb(0,0,0) };
-  int fase = (millis() / 5000) % 3;
-  if (fase == 2) { escenaArbol(); volcarAlPanel(); return; }
-  for (int y = 0; y < H; y++)
-    for (int x = 0; x < W; x++) {
-      uint16_t c;
-      if (fase == 0) c = col[min(y / (H / 8), 7)];
-      else c = y < H / 2 ? (x < W / 2 ? col[0] : col[1]) : (x < W / 2 ? col[2] : col[3]);
-      dma_display->drawPixel(x, y, c);
+  // Cada panel muestra su posición en orden de lectura (1 2 3 / 4 5 6 / 7 8 9),
+  // con un color distinto y una flecha hacia arriba. Si todo cuadra, MAPA y FILA_GIRADA están bien.
+  const uint16_t col[9] = { rgb(255,0,0), rgb(0,255,0), rgb(0,0,255), rgb(255,255,0), rgb(0,255,255),
+                            rgb(255,0,255), rgb(255,255,255), rgb(255,100,0), rgb(255,80,150) };
+  for (int f = 0; f < FILAS; f++)
+    for (int c = 0; c < COLUMNAS; c++) {
+      int n = f * COLUMNAS + c;
+      GFXcanvas16 *dst = f == 0 ? cartel : lienzo;
+      int y0 = f == 0 ? 0 : (f - 1) * PANEL_RES_Y, x0 = c * PANEL_RES_X;
+      dst->fillRect(x0, y0, PANEL_RES_X, PANEL_RES_Y, 0);
+      dst->drawRect(x0, y0, PANEL_RES_X, PANEL_RES_Y, col[n]);
+      dst->setTextSize(3);
+      dst->setTextColor(col[n]);
+      dst->setCursor(x0 + 23, y0 + 6);
+      dst->print((char)('1' + n));
+      dst->fillTriangle(x0 + 8, y0 + 4, x0 + 4, y0 + 10, x0 + 12, y0 + 10, col[n]);   // flecha arriba
     }
+  uint16_t *arriba = cartel->getBuffer(), *abajo = lienzo->getBuffer();
+  for (int y = 0; y < H_TOTAL; y++)
+    for (int x = 0; x < W; x++)
+      pixelMontaje(x, y, y < BANNER_H ? arriba[y * W + x] : abajo[(y - BANNER_H) * W + x]);
 }
 
 void loop() {
